@@ -4,10 +4,10 @@ import pandas as pd
 import streamlit as st
 from utils.db import fetch, insert, update, delete
 
-st.title("📅 일정 관리")
+st.title("일정 관리")
 
 CATS = ["예배", "행사", "교사회의", "교육", "심방", "기타"]
-DOT = {"심방": "🔵", "예배": "🟡", "행사": "🟢", "교사회의": "🟣", "교육": "🟠", "기타": "⚪"}
+DOT = {"심방": "blue", "예배": "orange", "행사": "green", "교사회의": "violet", "교육": "red", "기타": "gray"}
 WD = "월화수목금토일"
 today = datetime.now(ZoneInfo("Asia/Seoul")).date()   # 한국 시간 기준 오늘
 
@@ -21,7 +21,6 @@ st.markdown("""
 .dayband.today {background: #fff3bf; border-left-color: #f2c744;}
 .dayband .badge {background: #4a9fe0; color: #fff; border-radius: 999px; padding: 0 .55rem;
                  font-size: .72rem; font-weight: 700;}
-.evlegend {font-size: .78rem; color: #6b7c93; margin: .2rem 0 .4rem;}
 /* 컨테이너 안(접힌 영역 포함) 모든 단계의 간격 제거 */
 .st-key-evlist [data-testid="stVerticalBlock"] {gap: 0 !important;}
 .st-key-evlist [data-testid="stElementContainer"] {margin: 0 !important;}
@@ -31,14 +30,14 @@ st.markdown("""
 .st-key-evlist .stButton > button {
   width: 100%; min-height: 2.2rem; height: 2.2rem; line-height: 2.2rem;
   border: none !important; background: transparent !important;
-  box-shadow: none !important; border-bottom: 1px solid #edf1f6 !important; border-radius: 0 !important;
+  box-shadow: none !important; border-bottom: 1px solid rgba(120,160,200,.25) !important; border-radius: 0 !important;
   justify-content: flex-start !important; text-align: left !important; padding: 0 .6rem;
-  font-weight: 500; color: #1b3a5c;}
+  font-weight: 500; color: inherit;}
 .st-key-evlist .stButton > button > div,
 .st-key-evlist .stButton > button p {
   width: 100%; text-align: left !important; justify-content: flex-start !important; margin: 0;
   line-height: 2.2rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;}
-.st-key-evlist .stButton > button:hover {background: #f1f8ff !important;}
+.st-key-evlist .stButton > button:hover {background: rgba(120,180,240,.18) !important;}
 </style>
 """, unsafe_allow_html=True)
 
@@ -105,7 +104,7 @@ def edit_dialog(row):
                 "description": desc.strip() or None})
             st.session_state["flash"] = "일정을 수정했습니다."
             st.rerun()
-    with st.expander("🗑️ 이 일정 삭제"):
+    with st.expander("이 일정 삭제", icon=":material/delete:"):
         ok = st.checkbox("삭제에 동의합니다", key=f"edok_{rid}")
         if st.button("삭제하기", key=f"eddel_{rid}", type="primary", disabled=not ok,
                      use_container_width=True):
@@ -123,7 +122,7 @@ def render_days(df, key_prefix="n"):
                     f"{d.month}월 {d.day}일 ({WD[d.weekday()]}) {badge}</div>",
                     unsafe_allow_html=True)
         for _, r in g.iterrows():
-            dot = DOT.get(s(r.get("category")), "⚪")
+            dot = f":{DOT.get(s(r.get('category')), 'gray')}[●]"
             tm = r["time_str"] or "종일"
             loc = s(r.get("location"))
             label = f"{tm}   {dot} {s(r['title'])}" + (f"  ·  {loc}" if loc else "")
@@ -139,8 +138,7 @@ with tab_view:
     hide_past = c1.checkbox("지난 일정 숨기기", value=True)
     kw = c2.text_input("검색", placeholder="제목·장소·구분으로 검색",
                        label_visibility="collapsed").strip()
-    st.markdown("<div class='evlegend'>" + "  ".join(f"{v} {k}" for k, v in DOT.items())
-                + "  · 줄을 누르면 수정</div>", unsafe_allow_html=True)
+    st.caption("  ".join(f":{v}[●] {k}" for k, v in DOT.items()) + "  · 줄을 누르면 수정")
 
     if ev.empty:
         st.info("등록된 일정이 없습니다.")
@@ -189,7 +187,7 @@ with tab_add:
                 "event_time": t.strftime("%H:%M") if use_t else None,
                 "category": cat, "location": loc.strip() or None,
                 "description": desc.strip() or None})
-            st.toast("일정을 등록했습니다.", icon="✅")
+            st.toast("일정을 등록했습니다.", icon=":material/check_circle:")
 
 # ---------------------------------------------------------------- 일괄 삭제
 with tab_del:

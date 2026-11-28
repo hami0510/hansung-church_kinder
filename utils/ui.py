@@ -66,9 +66,8 @@ def inject_css():
 def hero():
     st.markdown(
         "<div class='hero'>"
-        "<div class='hero-deco'>🕊️</div>"
         "<div class='hero-title'>한성교회 유치부</div>"
-        "<div class='hero-sub'>예수님 안에서 쑥쑥 자라는 아이들 🐑</div>"
+        "<div class='hero-sub'>예수님 안에서 쑥쑥 자라는 아이들</div>"
         "</div>",
         unsafe_allow_html=True,
     )

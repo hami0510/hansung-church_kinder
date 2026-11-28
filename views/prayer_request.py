@@ -7,17 +7,17 @@ from utils.passcode import valid_pin, make_hash, check, locked, add_fail, reset_
 
 CATS = ["아이", "가정", "교사", "부서", "기타"]
 STATUS = ["접수", "기도중", "응답"]
-ICON = {"접수": "🆕", "기도중": "🙏", "응답": "🌈"}
+ICON = {"접수": ":material/fiber_new:", "기도중": ":material/volunteer_activism:", "응답": ":material/check_circle:"}
 MAX_FAILS = 5
 
-st.title("🙏 기도제목 요청")
+st.title("기도제목 요청")
 
 if "flash" in st.session_state:
     st.success(st.session_state.pop("flash"))
 
 is_pastor = st.session_state.get("pastor_ok") is True
 
-names = ["기도제목 올리기", "내 기도제목 수정·삭제", "🔒 목사님 확인"]
+names = ["기도제목 올리기", "내 기도제목 수정·삭제", ":material/lock: 목사님 확인"]
 tabs = st.tabs(names)
 
 # ---------------------------------------------------------------- 올리기
@@ -129,7 +129,7 @@ with tabs[2]:
     else:
         top1, top2 = st.columns([3, 1])
         top1.success("목사님 확인 모드입니다.")
-        if top2.button("🔒 잠그기", use_container_width=True):
+        if top2.button("잠그기", icon=":material/lock:", use_container_width=True):
             st.session_state["pastor_ok"] = False
             st.rerun()
 

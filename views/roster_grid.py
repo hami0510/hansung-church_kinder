@@ -5,9 +5,17 @@ import streamlit as st
 from st_aggrid import AgGrid, JsCode, GridUpdateMode
 from utils.db import fetch, fetch_where, insert, update, delete, delete_where, upsert
 
-st.title("📋 주일 출석부")
+st.title("주일 출석부")
 
 is_admin = st.session_state.get("role") == "admin"
+is_teacher = st.session_state.get("role") == "teacher"
+my_classes = ({(a["part"], a["grade"], a["class_no"])
+               for a in (st.session_state.get("login") or {}).get("classes", [])}
+              if is_teacher else None)
+view_only = is_teacher and not my_classes
+if view_only:
+    my_classes = None
+    st.info("아직 배정된 반이 없습니다. 전체 출석부를 보기만 할 수 있습니다.", icon=":material/visibility:")
 
 PARTS = ["1부", "2부"]
 GRADES = [("조이", "5세", "#fff6c9"), ("해피", "6세", "#e3e8fb"), ("홀리", "7세", "#f6dff0")]
@@ -19,8 +27,8 @@ REASONS = [
 ]
 CUSTOM = "상세(직접 입력)"
 PLAN_STATES = ["예정", "불참", "미정"]
-STAGE_PLAN = "📝 예정 (주중)"
-STAGE_REAL = "✅ 실제 (주일)"
+STAGE_PLAN = ":material/edit_calendar: 예정 (주중)"
+STAGE_REAL = ":material/how_to_reg: 실제 (주일)"
 DEFAULT_CLASSES = {
     "1부": {"조이": 4, "해피": 4, "홀리": 4},
     "2부": {"조이": 5, "해피": 3, "홀리": 5},
@@ -35,7 +43,7 @@ KST = ZoneInfo("Asia/Seoul")
 
 st.markdown("""
 <style>
-.st-key-ctl {background: #f3f9ff; border: 1px solid #cfe5f8 !important; border-radius: 16px !important;
+.st-key-ctl {background: rgba(120,180,240,.12); border: 1px solid rgba(120,180,240,.35) !important; border-radius: 16px !important;
              padding: .4rem .8rem !important; margin-bottom: .6rem;}
 .sumcards {display: flex; gap: .5rem; flex-wrap: wrap; margin: .2rem 0 .7rem;}
 .sumcard {flex: 1 1 110px; background: #fff; border: 1px solid #cfe5f8; border-radius: 14px;
@@ -48,7 +56,7 @@ st.markdown("""
 .sumcard.warn {background: #fff9db; border-color: #ffe066;}
 .sumcard.bad {background: #fff5f5; border-color: #ffc9c9;}
 .sumcard.bad .v {color: #b91c1c;}
-.rg-title {font-size: 1.05rem; font-weight: 800; color: #1b3a5c; margin: .2rem 0 .4rem;}
+.rg-title {font-size: 1.05rem; font-weight: 800; margin: .2rem 0 .4rem;}
 .rg-legend {display: flex; gap: .5rem; flex-wrap: wrap; font-size: .78rem; margin: .4rem 0;}
 .rg-legend span {padding: .1rem .55rem; border-radius: 999px; font-weight: 700;}
 .cmpbox {background: #f3f9ff; border: 1px solid #cfe5f8; border-radius: 14px; padding: .55rem .9rem;
@@ -83,7 +91,8 @@ if "flash" in st.session_state:
 
 with st.container(key="ctl"):
     c1, c2 = st.columns(2)
-    part = c1.radio("부", PARTS, horizontal=True, key="rg_part")
+    part = c1.radio("부", PARTS if my_classes is None else [p for p in PARTS if any(c[0] == p for c in my_classes)],
+                    horizontal=True, key="rg_part")
     _today = datetime.now(KST).date()
     upcoming = _today + timedelta(days=(6 - _today.weekday()) % 7)
     sunday = c2.date_input("주일 날짜", value=upcoming, key="rg_date")
@@ -117,6 +126,12 @@ mem = mem[mem["part"] == part].copy()
 mem["class_no"] = mem["class_no"].fillna(0).astype(int)
 cls = cls[cls["part"] == part].copy()
 cls["class_no"] = cls["class_no"].fillna(0).astype(int)
+if my_classes is not None:
+    mine = {(g, n) for p, g, n in my_classes if p == part}
+    mem = mem[pd.Series([(g.removeprefix("담임"), n) in mine for g, n in zip(mem["grade"], mem["class_no"])],
+                        index=mem.index, dtype=bool)]
+    cls = cls[pd.Series([(g, n) in mine for g, n in zip(cls["grade"], cls["class_no"])],
+                        index=cls.index, dtype=bool)]
 
 part_ids = set(mem["id"])      # 선택한 부의 명단 id (다른 부 기록이 섞이지 않게)
 
@@ -154,7 +169,7 @@ def class_numbers(grade):
     g = mem[mem["grade"] == grade]
     base = set(range(1, DEFAULT_CLASSES.get(part, {}).get(grade, 0) + 1))
     nos = sorted(base | set(g["class_no"]) | set(cls[cls["grade"] == grade]["class_no"]))
-    return [n for n in nos if n > 0]
+    return [n for n in nos if n > 0 and (my_classes is None or (part, grade, n) in my_classes)]
 
 
 names_of = {a: f"{b} {a}" for a, b, _ in GRADES}
@@ -178,9 +193,9 @@ if view == "명단 관리" and is_admin:
     def opt_label(o):
         g_, n_ = o
         if g_ == "새싹":
-            return "🌱 새싹반"
+            return "새싹반"
         if g_ == "스탭":
-            return "🧑‍🏫 스탭(교사)"
+            return "스탭(교사)"
         return f"{names_of[g_]} {n_}반"
 
     sel_key = f"ed_sel_{part}"
@@ -254,23 +269,24 @@ if is_plan and not plan_ok_table:
 
 # 예정 입력 가능 여부: 관리자는 항상, 선생님은 마감(토 12:00) 전까지
 deadline = datetime.combine(sunday - timedelta(days=1), time(12, 0), tzinfo=KST)
-plan_open = is_admin or datetime.now(KST) <= deadline
+plan_open = is_admin or (not view_only and datetime.now(KST) <= deadline)
 
 if is_plan:
     if datetime.now(KST) > deadline:
-        st.warning(f"⏰ 예정 마감됨 ({deadline.month}/{deadline.day} 토 12:00 기준). "
-                   "마감 후 수정은 관리자에게 요청해 주세요.")
+        st.warning(f"예정 마감됨 ({deadline.month}/{deadline.day} 토 12:00 기준). "
+                   "마감 후 수정은 관리자에게 요청해 주세요.", icon=":material/schedule:")
     else:
-        st.info(f"📝 예정 파악 중 · 마감 {deadline.month}/{deadline.day}(토) 12:00")
+        st.info(f"예정 파악 중 · 마감 {deadline.month}/{deadline.day}(토) 12:00", icon=":material/edit_calendar:")
     if plan_open:
         st.caption("이름을 누르면 예정 / 불참 / 미정을 입력합니다. (선생님 누구나 입력 가능)")
-    else:
-        st.caption("🔒 마감되어 관리자만 수정할 수 있습니다.")
+    elif not view_only:
+        st.caption(":material/lock: 마감되어 관리자만 수정할 수 있습니다.")
 else:
     st.caption("이름 칸을 누르면 출결 팝업이 열립니다. (학생·담임·스탭 모두 동일)" if is_admin
-               else "🔒 주일 출결 처리는 관리자만 가능합니다.")
+               else "이름 칸을 누르면 우리 반 출결 팝업이 열립니다." if is_teacher and not view_only
+               else ":material/lock: 주일 출결 처리는 관리자만 가능합니다.")
 
-mobile = st.toggle("📱 모바일 보기 (휴대폰에서는 켜 주세요)", key="rg_mobile")
+mobile = st.toggle("모바일 보기 (휴대폰에서는 켜 주세요)", key="rg_mobile")
 
 stu = mem[mem["grade"].isin(STUDENT_GRADES)]
 counts = stu.groupby(["grade", "class_no"]).size() if not stu.empty else pd.Series(dtype=int)
@@ -366,8 +382,8 @@ if not mobile:
 
     sp = members_of("새싹", NONE_CLASS)
     sp_pr = count_pr(sp)
-    for off in range(0, max(len(sp), 1), NC):
-        r = make_row(age="🌱새싹" if off == 0 else "", en=len(sp) if off == 0 else "",
+    for off in (range(0, max(len(sp), 1), NC) if my_classes is None else []):
+        r = make_row(age="새싹" if off == 0 else "", en=len(sp) if off == 0 else "",
                      pr=sp_pr if off == 0 else "", bg="#e9f7ec")
         fill_names(r, sp, off)
         if off == 0:
@@ -379,7 +395,7 @@ if not mobile:
 
     stf = members_of("스탭", NONE_CLASS)
     stf_pr = count_pr(stf)
-    for off in range(0, max(len(stf), 1), NC):
+    for off in (range(0, max(len(stf), 1), NC) if my_classes is None else []):
         r = make_row(age="스탭" if off == 0 else "", en=len(stf) if off == 0 else "",
                      pr=stf_pr if off == 0 else "", bg="#fafbfc")
         fill_names(r, stf, off)
@@ -420,8 +436,9 @@ else:
 
     sp = members_of("새싹", NONE_CLASS)
     sp_pr = count_pr(sp)
-    teacher_row("🌱새싹", "새싹", NONE_CLASS, "#e9f7ec")
-    for k, off in enumerate(chunks(sp)):
+    if my_classes is None:
+        teacher_row("새싹", "새싹", NONE_CLASS, "#e9f7ec")
+    for k, off in enumerate(chunks(sp) if my_classes is None else []):
         r = make_row(lab="", lbg="#e9f7ec", cnt=f"{sp_pr}/{len(sp)}" if k == 0 else "")
         fill_names(r, sp, off)
         rows.append(r)
@@ -431,7 +448,7 @@ else:
 
     stf = members_of("스탭", NONE_CLASS)
     stf_pr = count_pr(stf)
-    for k, off in enumerate(chunks(stf)):
+    for k, off in enumerate(chunks(stf) if my_classes is None else []):
         r = make_row(lab="스탭" if k == 0 else "", lbg="#fafbfc",
                      cnt=f"{stf_pr}/{len(stf)}" if k == 0 else "")
         fill_names(r, stf, off)
@@ -474,7 +491,7 @@ else:
     diff = n_real - n_plan
     sign = "+" if diff > 0 else ""
     st.markdown(
-        f"<div class='cmpbox'>📊 예정 vs 실제 · 예정 {n_plan}명 → 실제 {n_real}명 "
+        f"<div class='cmpbox'>예정 vs 실제 · 예정 {n_plan}명 → 실제 {n_real}명 "
         f"<span class='d'>({sign}{diff})</span></div>", unsafe_allow_html=True)
 
 p = part.replace("부", "")
@@ -673,7 +690,7 @@ def show_grouped(title, pairs):
 
 # ---------------------------------------------------------------- 단계별 부가 정보
 if is_plan:
-    show_grouped("✕ 불참 예정", [(m, s[1]) for m, s in pstat.items() if s[0] == "불참"])
+    show_grouped("불참 예정", [(m, s[1]) for m, s in pstat.items() if s[0] == "불참"])
 
     # 반별 예정 요약 (카톡 복사용)
     lines = [f"[유치{p}부 {sunday.month}/{sunday.day}({WD[sunday.weekday()]}) 예배 참석 예정]"]
@@ -694,7 +711,7 @@ if is_plan:
     lines.append(f"학생 예정 {stu_pr} / 재적 {stu_en}")
     lines.append(f"교사 예정 {tch_pr} / {tch_en}")
     lines.append(f"합계 {stu_pr + tch_pr}명")
-    with st.expander("📋 반별 예정 요약 (카톡에 복사해서 올리기)", expanded=False):
+    with st.expander("반별 예정 요약 (카톡에 복사해서 올리기)", icon=":material/content_copy:", expanded=False):
         st.code("\n".join(lines), language=None)
 else:
     miss = [name_of[m] for m, s in pstat.items()
@@ -703,15 +720,15 @@ else:
                  if s[0] == "예정" and m in name_of and m not in status]
     box = []
     if miss:
-        box.append("📉 <b>예정했으나 결석</b> · " + ", ".join(miss))
+        box.append("<b>예정했으나 결석</b> · " + ", ".join(miss))
     if unchecked:
-        box.append(f"⏳ <b>예정했으나 아직 미확인</b> · {len(unchecked)}명")
+        box.append(f"<b>예정했으나 아직 미확인</b> · {len(unchecked)}명")
     if box:
         st.markdown(
             "<div style='background:#fff9db;border:1px solid #ffe066;border-radius:12px;"
             "padding:.5rem .8rem;font-size:.85rem;color:#7c5e00'>" + "<br>".join(box) + "</div>",
             unsafe_allow_html=True)
-    show_grouped("❌ 결석", [(m, s[1]) for m, s in status.items() if not s[0]])
+    show_grouped("결석", [(m, s[1]) for m, s in status.items() if not s[0]])
 
 
 # ---------------------------------------------------------------- 사유 선택 (상세 직접 입력 포함)
@@ -730,7 +747,7 @@ def reason_picker(label, key_sel, key_txt, cur_reason):
         txt = st.text_input("상세 사유", value=cur_reason if is_custom0 else "",
                             key=key_txt, placeholder="예: 할머니 댁 방문").strip()
         if not txt:
-            st.caption("⚠️ 상세 사유를 입력해 주세요.")
+            st.caption(":material/warning: 상세 사유를 입력해 주세요.")
             return None
         return txt
     if sel == "(사유 선택)":
@@ -746,7 +763,7 @@ def attend_dialog(member_id: str, name: str, d_iso: str, cur_present, cur_reason
     st.caption(f"{d.month}월 {d.day}일 ({WD[d.weekday()]}) · {part}")
     ps = pstat.get(member_id)
     if ps:
-        st.caption(f"📝 주중 예정: {ps[0]}" + (f" ({ps[1]})" if ps[1] else ""))
+        st.caption(f"주중 예정: {ps[0]}" + (f" ({ps[1]})" if ps[1] else ""))
     choice = st.radio("출결", ["출석", "결석"], horizontal=True,
                       index=1 if cur_present is False else 0, key=f"rgd_c_{member_id}")
     reason = None
@@ -754,14 +771,14 @@ def attend_dialog(member_id: str, name: str, d_iso: str, cur_present, cur_reason
         reason = reason_picker("결석 사유", f"rgd_r_{member_id}", f"rgd_t_{member_id}", cur_reason)
     b1, b2 = st.columns(2)
     if b1.button("저장", type="primary", use_container_width=True, key=f"rgd_s_{member_id}"):
-        if not is_admin:
+        if not (is_admin or member_id in part_ids):
             st.stop()
         upsert("roster_attendance",
                [{"member_id": member_id, "sunday_date": d_iso, "present": choice == "출석",
                  "reason": reason if choice == "결석" else None}], "member_id,sunday_date")
         st.rerun()
     if b2.button("기록 지우기", use_container_width=True, key=f"rgd_d_{member_id}"):
-        if not is_admin:
+        if not (is_admin or member_id in part_ids):
             st.stop()
         delete_where("roster_attendance", member_id=member_id, sunday_date=d_iso)
         st.rerun()
@@ -774,7 +791,7 @@ def plan_dialog(member_id: str, name: str, d_iso: str, cur_status, cur_reason: s
     st.caption(f"{d.month}월 {d.day}일 ({WD[d.weekday()]}) 예배 · {part} · 주중 예정 파악")
     meta = pmeta.get(member_id)
     if meta and meta[0]:
-        st.caption(f"🕒 마지막 수정: {meta[0]}" + (f" · {meta[1]}" if meta[1] else ""))
+        st.caption(f"마지막 수정: {meta[0]}" + (f" · {meta[1]}" if meta[1] else ""))
     choice = st.radio("예정", PLAN_STATES, horizontal=True,
                       index=PLAN_STATES.index(cur_status) if cur_status in PLAN_STATES else 0,
                       key=f"pld_c_{member_id}")
@@ -814,6 +831,8 @@ if picked and str(picked).count("|") >= 2:
     mid, label, stamp = str(picked).split("|", 2)
     for pre in ("✓ ", "✕ ", "○ ", "? "):
         label = label.replace(pre, "")
+    if view_only or (is_teacher and mid not in part_ids):
+        st.stop()
     if stamp != st.session_state.get("rg_last"):
         st.session_state["rg_last"] = stamp
         if is_plan:
@@ -821,8 +840,8 @@ if picked and str(picked).count("|") >= 2:
                 s = pstat.get(mid)
                 plan_dialog(mid, label, sunday.isoformat(), (s[0] if s else None), (s[1] if s else ""))
             else:
-                st.warning("⏰ 예정 입력이 마감되었습니다. 수정은 관리자에게 요청해 주세요.")
-        elif is_admin:
+                st.warning("예정 입력이 마감되었습니다. 수정은 관리자에게 요청해 주세요.", icon=":material/schedule:")
+        elif is_admin or (is_teacher and mid in part_ids):
             s = status.get(mid)
             attend_dialog(mid, label, sunday.isoformat(),
                           (s[0] if s else None), (s[1] if s else ""))
@@ -830,8 +849,8 @@ if picked and str(picked).count("|") >= 2:
 # ---------------------------------------------------------------- 새신자 추가 (실제 단계, 관리자)
 if is_admin and not is_plan:
     st.divider()
-    st.markdown("#### 🌟 새신자 추가")
-    st.caption("이름을 입력하면 🌱 새싹반에 추가(가나다순)되고, 선택한 주일 날짜 출석으로 기록됩니다.")
+    st.markdown("#### 새신자 추가")
+    st.caption("이름을 입력하면 새싹반에 추가(가나다순)되고, 선택한 주일 날짜 출석으로 기록됩니다.")
 
     with st.form(f"newcomer_{part}", clear_on_submit=True):
         new_name = st.text_input("새신자 이름")

@@ -9,10 +9,10 @@ from utils.passcode import valid_pin, make_hash, check, locked, add_fail, reset_
 
 REASONS = ["결석이 이어짐", "아픔·건강", "가정 사정", "새가족 방문", "축하·격려", "기타"]
 STATUS = ["접수", "예정", "완료"]
-ICON = {"접수": "🆕", "예정": "📅", "완료": "✅"}
+ICON = {"접수": ":material/fiber_new:", "예정": ":material/event:", "완료": ":material/check_circle:"}
 KST = ZoneInfo("Asia/Seoul")
 
-st.title("🏠 심방 요청")
+st.title("심방 요청")
 
 if "flash" in st.session_state:
     st.success(st.session_state.pop("flash"))

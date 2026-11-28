@@ -2,7 +2,7 @@ import pandas as pd
 import streamlit as st
 from utils.db import fetch, insert, update, delete
 
-st.title("📢 공지사항")
+st.title("공지사항")
 
 if "flash" in st.session_state:
     st.success(st.session_state.pop("flash"))
@@ -13,8 +13,8 @@ manage = st.session_state.get("role") == "admin"
 st.markdown("""
 <style>
 .st-key-nlist [data-testid="stVerticalBlock"] {gap: .5rem;}
-.st-key-nlist [data-testid="stExpander"] {border-radius: 12px; background: #f6faff;
-  border: 1px solid #d5e6f7;}
+.st-key-nlist [data-testid="stExpander"] {border-radius: 12px; background: rgba(120,180,240,.12);
+  border: 1px solid rgba(120,180,240,.35);}
 /* 제목 줄: 높이·정렬 고정 */
 .st-key-nlist [data-testid="stExpander"] summary {
   padding: .55rem .8rem; align-items: center;}
@@ -32,7 +32,7 @@ if manage:
 else:
     tab_list = st.tabs(["공지 보기"])[0]
     tab_add = None
-    st.caption("🔒 공지 작성·삭제는 관리자 로그인 후 가능합니다. (왼쪽 메뉴 아래 '관리자 로그인')")
+    st.caption(":material/lock: 공지 작성·삭제는 관리자만 할 수 있습니다.")
 
 
 def to_when(v):
@@ -52,7 +52,7 @@ with tab_list:
         df["_pin"] = df["pinned"].apply(lambda v: str(v).lower() == "true")
         df = df.sort_values(["_pin", "created_at"], ascending=[False, False])
 
-        kw = st.text_input("🔍 검색", placeholder="제목 또는 내용으로 검색",
+        kw = st.text_input("검색", placeholder="제목 또는 내용으로 검색",
                            label_visibility="collapsed").strip().replace(" ", "")
         if kw:
             hay = (df["title"].fillna("") + df["content"].fillna("")).str.replace(" ", "")
@@ -64,7 +64,7 @@ with tab_list:
             with st.container(key="nlist"):
                 for _, r in df.iterrows():
                     nid = str(r["id"])
-                    mark = "📌" if r["_pin"] else "📢"
+                    mark = ":material/push_pin:" if r["_pin"] else ":material/campaign:"
                     title = f"**{r['title']}**" if r["_pin"] else str(r["title"])
                     content = r["content"] if isinstance(r.get("content"), str) else ""
                     with st.expander(f"{mark} {title}  ·  {to_when(r['created_at'])}"):
@@ -76,15 +76,15 @@ with tab_list:
                                 st.caption("내용이 없습니다.")
                             if manage:
                                 c1, c2, c3 = st.columns(3)
-                                if c1.button("✏️ 수정", key=f"e_{nid}", use_container_width=True):
+                                if c1.button("수정", icon=":material/edit:", key=f"e_{nid}", use_container_width=True):
                                     st.session_state[edit_key] = True
                                     st.rerun()
-                                pin_label = "📌 고정 해제" if r["_pin"] else "📌 상단 고정"
-                                if c2.button(pin_label, key=f"p_{nid}", use_container_width=True):
+                                pin_label = "고정 해제" if r["_pin"] else "상단 고정"
+                                if c2.button(pin_label, icon=":material/push_pin:", key=f"p_{nid}", use_container_width=True):
                                     update("notices", r["id"], {"pinned": not r["_pin"]})
                                     st.session_state["flash"] = "고정 상태를 바꿨습니다."
                                     st.rerun()
-                                with c3.popover("🗑️ 삭제", use_container_width=True):
+                                with c3.popover("삭제", icon=":material/delete:", use_container_width=True):
                                     ok = st.checkbox("삭제에 동의합니다", key=f"dok_{nid}")
                                     if st.button("삭제하기", key=f"d_{nid}", type="primary",
                                                  disabled=not ok, use_container_width=True):
@@ -95,7 +95,7 @@ with tab_list:
                             with st.form(f"form_{nid}"):
                                 e_title = st.text_input("제목 *", value=str(r["title"]))
                                 e_content = st.text_area("내용", value=content, height=200)
-                                e_pin = st.checkbox("📌 상단 고정", value=bool(r["_pin"]))
+                                e_pin = st.checkbox("상단 고정", value=bool(r["_pin"]))
                                 b1, b2 = st.columns(2)
                                 saved = b1.form_submit_button("저장", type="primary",
                                                               use_container_width=True)
@@ -120,7 +120,7 @@ if manage and tab_add is not None:
         with st.form("add_notice", clear_on_submit=True):
             title = st.text_input("제목 *")
             content = st.text_area("내용", height=200)
-            pinned = st.checkbox("📌 상단 고정")
+            pinned = st.checkbox("상단 고정")
             submitted = st.form_submit_button("공지 올리기", type="primary",
                                               use_container_width=True)
         if submitted:
@@ -129,4 +129,4 @@ if manage and tab_add is not None:
             else:
                 insert("notices", {"title": title.strip(), "content": content or None,
                                    "pinned": pinned})
-                st.toast("공지를 올렸습니다.", icon="✅")
+                st.toast("공지를 올렸습니다.", icon=":material/check_circle:")
