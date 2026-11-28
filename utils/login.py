@@ -7,7 +7,7 @@ ROLE_LABELS = {"admin": "관리자", "teacher": "교사", "pending": "승인 대
 LOGIN_HTML = """
 <div class="kakao-login">
   <p role="status"></p>
-  <button type="button" class="kakao" hidden>카카오로 로그인</button>
+  <a class="kakao" rel="opener" hidden>카카오로 로그인</a>
   <button type="button" class="logout" hidden>로그아웃</button>
 </div>
 """
@@ -16,7 +16,9 @@ LOGIN_CSS = """
 .kakao-login {font-family: 'Noto Sans KR', sans-serif;}
 .kakao-login p {margin: 0 0 .4rem; font-size: .85rem; color: #3b5f85;}
 .kakao-login p:empty {display: none;}
-.kakao-login button {width: 100%; border-radius: 999px; font-weight: 700; cursor: pointer; font-family: inherit;}
+.kakao-login button, .kakao-login a {display: block; box-sizing: border-box; width: 100%; text-align: center; text-decoration: none;
+  border-radius: 999px; font-weight: 700; cursor: pointer; font-family: inherit;}
+.kakao-login [hidden] {display: none;}
 .kakao-login .kakao {background: #FEE500; color: rgba(0, 0, 0, .85); border: 0; padding: .6rem 1rem; font-size: .95rem;}
 .kakao-login .logout {background: #fff; color: #1b3a5c; border: 2px solid #8ec9f5; padding: .4rem 1rem; font-size: .85rem;}
 .kakao-login button:disabled {opacity: .6; cursor: default;}
@@ -26,6 +28,7 @@ LOGIN_JS = """
 let sentToken = null;
 let push = null;
 let boot = null;
+let authorize = null;
 
 const send = (token) => {
   if (push && token !== sentToken) {
@@ -76,6 +79,7 @@ export default async function ({ data, parentElement, setStateValue }) {
       logout.onclick = async () => {
         logout.disabled = true;
         await client.auth.signOut({ scope: "local" });
+        authorize = null;
         send(null);
         logout.hidden = true;
         login.hidden = false;
@@ -86,25 +90,21 @@ export default async function ({ data, parentElement, setStateValue }) {
     }
     status.textContent = failed ? "로그인을 완료하지 못했습니다. 다시 시도해 주세요." : "선생님은 카카오로 로그인해 주세요.";
     send(null);
+    authorize ??= client.auth.signInWithOAuth({
+      provider: "kakao", options: { redirectTo: page.origin + "/", skipBrowserRedirect: true }
+    }).then(({ data: started, error }) => {
+      if (error) throw error;
+      const url = new URL(started.url);
+      const scopes = (url.searchParams.get("scope") || "").split(" ").filter(s => s && s !== "account_email");
+      url.searchParams.set("scope", scopes.join(" "));
+      return url.href;
+    });
+    login.href = await authorize;
+    login.target = window.top === window ? "_self" : "_blank";
     login.hidden = false;
-    login.onclick = async () => {
-      login.disabled = true;
-      try {
-        const { data: started, error } = await client.auth.signInWithOAuth({
-          provider: "kakao", options: { redirectTo: page.origin + "/", skipBrowserRedirect: true }
-        });
-        if (error) throw error;
-        const authorize = new URL(started.url);
-        const scopes = (authorize.searchParams.get("scope") || "").split(" ").filter(s => s && s !== "account_email");
-        authorize.searchParams.set("scope", scopes.join(" "));
-        page.assign(authorize.href);
-      } catch {
-        status.textContent = "로그인을 시작하지 못했습니다. 다시 시도해 주세요.";
-        login.disabled = false;
-      }
-    };
   } catch {
     boot = null;
+    authorize = null;
     status.textContent = "로그인 화면을 불러오지 못했습니다. 새로고침해 주세요.";
   }
 }
