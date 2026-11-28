@@ -5,7 +5,7 @@ import streamlit as st
 from utils import db
 from utils.db import fetch, upsert
 
-st.title("🧹 섬김 배정")
+st.title("섬김 배정")
 
 KST = ZoneInfo("Asia/Seoul")
 WD = "월화수목금토일"
@@ -15,7 +15,7 @@ if "flash" in st.session_state:
     st.success(st.session_state.pop("flash"))
 
 if not is_admin:
-    st.info("🔒 섬김 배정은 관리자 로그인 후 입력할 수 있습니다. 이번 주 배정은 왼쪽 메뉴 아래에서 볼 수 있습니다.")
+    st.info("섬김 배정은 관리자만 입력할 수 있습니다. 이번 주 배정은 왼쪽 메뉴 아래에서 볼 수 있습니다.", icon=":material/lock:")
     st.stop()
 
 today = datetime.now(KST).date()

@@ -4,7 +4,7 @@ import pandas as pd
 import streamlit as st
 from utils.db import fetch, upsert
 
-st.title("🏅 달란트")
+st.title("달란트")
 
 KST = ZoneInfo("Asia/Seoul")
 GRADES = [("조이", "5세"), ("해피", "6세"), ("홀리", "7세")]
@@ -17,7 +17,7 @@ if "flash" in st.session_state:
     st.success(st.session_state.pop("flash"))
 
 if not is_admin:
-    st.caption("🔒 달란트 입력·수정은 관리자 로그인 후 가능합니다. 지금은 보기만 할 수 있습니다.")
+    st.caption(":material/lock: 달란트 입력·수정은 관리자만 할 수 있습니다. 지금은 보기만 할 수 있습니다.")
 
 today = datetime.now(KST).date()
 upcoming = today + timedelta(days=(6 - today.weekday()) % 7)
@@ -91,7 +91,7 @@ classes = [c for c in classes if c in exist] or sorted(exist)
 
 
 def cl_label(o):
-    return "🌱 새싹반" if o[0] == "새싹" else f"{o[0]}{o[1]}반"
+    return "새싹반" if o[0] == "새싹" else f"{o[0]}{o[1]}반"
 
 
 def save_edits(editor_key, base_rows, sunday_iso):
@@ -117,7 +117,7 @@ def save_edits(editor_key, base_rows, sunday_iso):
     st.session_state["tl_ver"] = st.session_state.get("tl_ver", 0) + 1
 
 
-tab_names = ["📊 반별 표", "🗓️ 월 집계"] + (["이월 점수"] if is_admin else [])
+tab_names = [":material/table_chart: 반별 표", ":material/calendar_view_month: 월 집계"] + (["이월 점수"] if is_admin else [])
 tabs = st.tabs(tab_names)
 
 # ---------------------------------------------------------------- 반별 표 (칸 클릭 → 즉시 저장)

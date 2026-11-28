@@ -13,16 +13,6 @@ def is_admin() -> bool:
     return st.session_state.get("role") == "admin"
 
 
-def can_manage_roster() -> bool:
-    """아동·교사 명부 등록·수정·삭제, 업로드, 진급"""
-    return is_admin()
-
-
-def can_see_contact() -> bool:
-    """연락처 열람"""
-    return is_admin()
-
-
 def can_manage() -> bool:
     """명부 외 화면(일정·공지 등)의 등록·수정·삭제: 누구나"""
     return True

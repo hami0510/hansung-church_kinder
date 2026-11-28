@@ -26,8 +26,8 @@ st.markdown("""
 .hero-sub {opacity: .75;}
 .hsec {font-size: .85rem; font-weight: 700; color: #6b7c93; margin: 0 0 .4rem .2rem;}
 .st-key-nlist [data-testid="stVerticalBlock"] {gap: .4rem;}
-.st-key-nlist [data-testid="stExpander"] {border-radius: 12px; background: #f6faff;
-  border: 1px solid #d5e6f7;}
+.st-key-nlist [data-testid="stExpander"] {border-radius: 12px; background: rgba(120,180,240,.12);
+  border: 1px solid rgba(120,180,240,.35);}
 .st-key-nlist {margin-bottom: 1.2rem;}
 /* 제목 줄: 높이·정렬 고정 */
 .st-key-nlist [data-testid="stExpander"] summary {
@@ -82,7 +82,7 @@ if not nt.empty:
     rest = nt[~nt.index.isin(pinned.index)].head(3 - len(pinned))
     show = pd.concat([pinned, rest])
 
-    st.markdown("<div class='hsec'>📢 공지</div>", unsafe_allow_html=True)
+    st.markdown("<div class='hsec'>공지</div>", unsafe_allow_html=True)
     with st.container(key="nlist"):
         for _, r in show.iterrows():
             try:
@@ -90,7 +90,7 @@ if not nt.empty:
                 when_s = f"{when:%Y.%m.%d}"
             except Exception:
                 when_s = ""
-            mark = "📌" if r["_pin"] else "📢"
+            mark = ":material/push_pin:" if r["_pin"] else ":material/campaign:"
             title = f"**{r['title']}**" if r["_pin"] else str(r["title"])
             content = r["content"] if isinstance(r.get("content"), str) else ""
             with st.expander(f"{mark} {title}  ·  {when_s}"):
@@ -128,7 +128,7 @@ for iso, name in holiday_map.items():
     })
 
 
-@st.dialog("📅 일정 보기")
+@st.dialog("일정 보기")
 def show_day(iso: str):
     d = date.fromisoformat(iso)
     wd = "월화수목금토일"[d.weekday()]
@@ -151,11 +151,11 @@ def show_day(iso: str):
         desc = r.get("description") if isinstance(r.get("description"), str) else ""
         cards.append(
             "<div class='kcard'>"
-            f"<div class='kmuted'>🕒 {html.escape(when)}</div>"
+            f"<div class='kmuted'>{html.escape(when)}</div>"
             f"<div class='ktop'>{html.escape(title)}"
             + (f"<span class='ktag'>{html.escape(cat)}</span>" if cat else "")
             + "</div>"
-            + (f"<div class='ksub'>📍 {html.escape(loc)}</div>" if loc else "")
+            + (f"<div class='ksub'>장소 · {html.escape(loc)}</div>" if loc else "")
             + (f"<div class='ksub'>{html.escape(desc).replace(chr(10), '<br>')}</div>" if desc else "")
             + "</div>")
     cards.append("</div>")
