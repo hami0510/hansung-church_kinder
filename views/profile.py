@@ -1,7 +1,7 @@
 import streamlit as st
 
 from utils.db import fetch, fetch_where, upsert
-from utils.profile import CLASS_OTHER, ROLE_LEAD, ROLE_OTHER, SPROUT, check_profile, class_slots, show_phone, slot_label
+from utils.profile import CLASS_OTHER, ROLE_LEAD, ROLE_OTHER, check_profile, class_slots, show_phone, slot_label
 
 st.title("내 정보")
 login = st.session_state.get("login")
@@ -13,7 +13,7 @@ if st.session_state.pop("profile_saved", False):
     st.success("저장했습니다.")
 st.caption("승인 확인용입니다. 관리자만 볼 수 있습니다.")
 
-class_options = [slot_label(s) for s in class_slots(fetch("roster_members"), fetch("roster_classes"))] + [SPROUT, CLASS_OTHER]
+class_options = [slot_label(s) for s in class_slots(fetch("roster_members"), fetch("roster_classes"))] + [CLASS_OTHER]
 
 saved = fetch_where("teacher_profiles", user_id=login["user_id"])
 cur = saved.iloc[0].to_dict() if not saved.empty else {}
