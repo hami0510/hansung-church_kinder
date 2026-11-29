@@ -382,7 +382,8 @@ if not mobile:
 
     sp = members_of("새싹", NONE_CLASS)
     sp_pr = count_pr(sp)
-    for off in (range(0, max(len(sp), 1), NC) if my_classes is None else []):
+    show_sprout = my_classes is None or (part, "새싹", NONE_CLASS) in my_classes
+    for off in (range(0, max(len(sp), 1), NC) if show_sprout else []):
         r = make_row(age="새싹" if off == 0 else "", en=len(sp) if off == 0 else "",
                      pr=sp_pr if off == 0 else "", bg="#e9f7ec")
         fill_names(r, sp, off)
@@ -436,9 +437,10 @@ else:
 
     sp = members_of("새싹", NONE_CLASS)
     sp_pr = count_pr(sp)
-    if my_classes is None:
+    show_sprout = my_classes is None or (part, "새싹", NONE_CLASS) in my_classes
+    if show_sprout:
         teacher_row("새싹", "새싹", NONE_CLASS, "#e9f7ec")
-    for k, off in enumerate(chunks(sp) if my_classes is None else []):
+    for k, off in enumerate(chunks(sp) if show_sprout else []):
         r = make_row(lab="", lbg="#e9f7ec", cnt=f"{sp_pr}/{len(sp)}" if k == 0 else "")
         fill_names(r, sp, off)
         rows.append(r)

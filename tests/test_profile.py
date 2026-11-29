@@ -44,4 +44,5 @@ def test_class_slots():
                             {"part": "1부", "grade": "담임해피", "class_no": 2}, {"part": "1부", "grade": "해피", "class_no": 2}])
     assigned = pd.DataFrame([{"part": "1부", "grade": "홀리", "class_no": 4}])
     slots = class_slots(members, pd.DataFrame(), assigned)
-    assert [slot_label(s) for s in slots] == ["1부 조이 1반", "1부 해피 2반", "1부 홀리 4반", "2부 홀리 1반"]
+    assert [slot_label(s) for s in slots] == ["1부 조이 1반", "1부 해피 2반", "1부 홀리 4반", "1부 새싹반",
+                                             "2부 홀리 1반", "2부 새싹반"]
