@@ -121,7 +121,7 @@ def kakao_login():
         st.session_state.pop("login", None)
         return None
     cached = st.session_state.get("login")
-    if cached and cached["token"] == token:
+    if cached and cached["token"] == token and cached.get("role") != "pending":
         return cached
     try:
         user = get_client().auth.get_user(token).user
