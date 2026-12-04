@@ -15,7 +15,7 @@ my_classes = ({(a["part"], a["grade"], a["class_no"])
 view_only = is_teacher and not my_classes
 if view_only:
     my_classes = None
-    st.info("아직 배정된 반이 없습니다. 전체 출석부를 보기만 할 수 있습니다.", icon=":material/visibility:")
+    st.info("전체 출석부 읽기 전용입니다. (담당 반이 없는 선생님·스탭)", icon=":material/visibility:")
 
 PARTS = ["1부", "2부"]
 GRADES = [("조이", "5세", "#fff6c9"), ("해피", "6세", "#e3e8fb"), ("홀리", "7세", "#f6dff0")]
@@ -284,7 +284,7 @@ if is_plan:
 else:
     st.caption("이름 칸을 누르면 출결 팝업이 열립니다. (학생·담임·스탭 모두 동일)" if is_admin
                else "이름 칸을 누르면 우리 반 출결 팝업이 열립니다." if is_teacher and not view_only
-               else ":material/lock: 주일 출결 처리는 관리자만 가능합니다.")
+               else ":material/visibility: 전체 출석부 조회 전용입니다.")
 
 mobile = st.toggle("모바일 보기 (휴대폰에서는 켜 주세요)", key="rg_mobile")
 
