@@ -34,7 +34,7 @@ DEFAULT_CLASSES = {
     "2부": {"조이": 5, "해피": 3, "홀리": 5},
 }
 STUDENT_GRADES = ["조이", "해피", "홀리", "새싹"]
-MOBILE_COLS = 5
+MOBILE_COLS = 3
 TOT = "#d6e4f2"       # 합계 줄 배경
 SUB = "#eef3f8"       # 소계 줄 배경
 BARMAP = {"#fff6c9": "#f2c744", "#e3e8fb": "#6c8eef", "#f6dff0": "#d67bb8",
@@ -96,6 +96,9 @@ with st.container(key="ctl"):
     _today = datetime.now(KST).date()
     upcoming = _today + timedelta(days=(6 - _today.weekday()) % 7)
     sunday = c2.date_input("주일 날짜", value=upcoming, key="rg_date")
+
+is_sprout_teacher = is_teacher and my_classes is not None and (part, "새싹", NONE_CLASS) in my_classes
+can_manage_sprout = is_admin or is_sprout_teacher
 
 mem = fetch("roster_members", "sort_no")
 cls = fetch("roster_classes")
@@ -175,20 +178,26 @@ def class_numbers(grade):
 names_of = {a: f"{b} {a}" for a, b, _ in GRADES}
 
 # ---------------------------------------------------------------- 화면 선택
-VIEWS = ["출석부"] + (["명단 관리"] if is_admin else [])
+VIEWS = ["출석부"] + (["명단 관리"] if can_manage_sprout else [])
 if st.session_state.get("rg_view") not in VIEWS:
     st.session_state["rg_view"] = VIEWS[0]
 view = st.segmented_control("화면", VIEWS, key="rg_view", label_visibility="collapsed")
 view = view or VIEWS[0]
 
 # ================================================================ 명단 관리 (관리자)
-if view == "명단 관리" and is_admin:
-    st.caption("담임샘과 학생 이름을 쉼표 또는 줄바꿈으로 구분해 입력하세요. "
-               "저장하면 해당 반이 **입력한 내용으로 바뀌고 가나다순으로 정렬됩니다.** "
-               "(빠진 이름은 삭제되고, 그 이름의 출결·예정 기록도 함께 지워집니다.)")
-    max_no = {g_: max(DEFAULT_CLASSES.get(part, {}).get(g_, 0), 5) for g_, _, _ in GRADES}
-    options = ([(g_, n_) for g_, _, _ in GRADES for n_ in range(1, max_no[g_] + 1)]
-               + [("새싹", NONE_CLASS), ("스탭", NONE_CLASS)])
+if view == "명단 관리" and can_manage_sprout:
+    if is_admin:
+        st.caption("담임샘과 학생 이름을 쉼표 또는 줄바꿈으로 구분해 입력하세요. "
+                   "저장하면 해당 반이 **입력한 내용으로 바뀌고 가나다순으로 정렬됩니다.** "
+                   "(빠진 이름은 삭제되고, 그 이름의 출결·예정 기록도 함께 지워집니다.)")
+        max_no = {g_: max(DEFAULT_CLASSES.get(part, {}).get(g_, 0), 5) for g_, _, _ in GRADES}
+        options = ([(g_, n_) for g_, _, _ in GRADES for n_ in range(1, max_no[g_] + 1)]
+                   + [("새싹", NONE_CLASS), ("스탭", NONE_CLASS)])
+    else:
+        st.caption("새싹반 학생 이름을 쉼표 또는 줄바꿈으로 구분해 입력하세요. "
+                   "저장하면 입력한 내용으로 바뀌고 가나다순으로 정렬됩니다. "
+                   "(빠진 이름은 삭제되고, 그 이름의 출결·예정 기록도 함께 지워집니다.)")
+        options = [("새싹", NONE_CLASS)]
 
     def opt_label(o):
         g_, n_ = o
@@ -206,7 +215,7 @@ if view == "명단 관리" and is_admin:
         st.session_state[sel_key] = options[0]
     st.selectbox("편집할 반", options, format_func=opt_label, key=sel_key)
     g2, no2 = st.session_state[sel_key]
-    has_teacher = g2 != "스탭"
+    has_teacher = is_admin and g2 != "스탭"
 
     cur_stu = members_of(g2, no2)
     cur_tch = members_of(tg(g2), no2) if has_teacher else mem.iloc[0:0]
@@ -220,9 +229,13 @@ if view == "명단 관리" and is_admin:
             tch_txt = st.text_area("담임샘 (출결 대상)", value=tch_default, height=80, key=f"et_{fk}")
         stu_txt = st.text_area("스탭 이름" if g2 == "스탭" else "학생 이름",
                                value="\n".join(cur_stu["name"].tolist()), height=180, key=f"es_{fk}")
-        b1, b2 = st.columns(2)
-        saved = b1.form_submit_button("저장", type="primary", use_container_width=True)
-        saved_next = b2.form_submit_button("저장 후 다음 반", use_container_width=True)
+        if is_admin:
+            b1, b2 = st.columns(2)
+            saved = b1.form_submit_button("저장", type="primary", use_container_width=True)
+            saved_next = b2.form_submit_button("저장 후 다음 반", use_container_width=True)
+        else:
+            saved = st.form_submit_button("저장", type="primary", use_container_width=True)
+            saved_next = False
 
     if saved or saved_next:
         cls_no = None if no2 == NONE_CLASS else no2
@@ -286,6 +299,12 @@ else:
                else "이름 칸을 누르면 우리 반 출결 팝업이 열립니다." if is_teacher and not view_only
                else ":material/visibility: 전체 출석부 조회 전용입니다.")
 
+if "rg_mobile" not in st.session_state:
+    try:
+        ua = (st.context.headers.get("User-Agent") or "").lower()
+    except Exception:
+        ua = ""
+    st.session_state["rg_mobile"] = any(k in ua for k in ("iphone", "android", "mobile"))
 mobile = st.toggle("모바일 보기 (휴대폰에서는 켜 주세요)", key="rg_mobile")
 
 stu = mem[mem["grade"].isin(STUDENT_GRADES)]
@@ -412,9 +431,10 @@ else:
     # ---------------------------------------------------------------- 모바일 표 (5칸)
     def teacher_row(label, grade, no, color):
         kids = members_of(tg(grade), no)
-        r = make_row(lab=label, lbg=color, bg=color, tb="1")
-        fill_names(r, kids.head(NC))
-        rows.append(r)
+        for k, off in enumerate(chunks(kids)):
+            r = make_row(lab=label if k == 0 else "", lbg=color, bg=color, tb="1")
+            fill_names(r, kids, off)
+            rows.append(r)
 
     for grade, age, color in GRADES:
         nos = class_numbers(grade)
@@ -519,7 +539,7 @@ lab_style = JsCode(
 def cell_style(flag_field, bold=False):
     return JsCode(
         "function(p){var s=p.data.%s; var b={textAlign:'center',fontSize:'%s',padding:'0 1px',"
-        "cursor:'pointer',lineHeight:'%s',whiteSpace:'nowrap',overflow:'hidden',color:'#1b3a5c'%s};"
+        "cursor:'pointer',lineHeight:'%s',whiteSpace:'nowrap',overflow:'hidden',backgroundColor:'#fff',color:'#1b3a5c'%s};"
         "var w='inset 0 0 0 2px #fff';"
         "if(s==='on'){b.backgroundColor='#b2f2bb';b.color='#14532d';b.fontWeight='700';b.boxShadow=w;}"
         "else if(s==='off'){b.backgroundColor='#ffd9d9';b.color='#b91c1c';b.fontWeight='700';b.boxShadow=w;}"
@@ -541,16 +561,16 @@ def name_fmt(flag_field):
 
 HEAD_PR = "예정" if is_plan else "출석"
 if mobile:
-    col_defs = [{"field": "lab", "headerName": "반", "width": 56, "minWidth": 46,
+    col_defs = [{"field": "lab", "headerName": "반", "width": 52, "minWidth": 44,
                  "cellStyle": lab_style, "sortable": False}]
     for n in range(1, NC + 1):
-        col_defs.append({"field": f"c{n}", "headerName": "이름" if n == 1 else "", "width": 62,
-                         "minWidth": 50, "cellStyle": cell_style(f"s{n}"),
+        col_defs.append({"field": f"c{n}", "headerName": "이름" if n == 1 else "", "width": 86,
+                         "minWidth": 74, "cellStyle": cell_style(f"s{n}"),
                          "valueFormatter": name_fmt(f"s{n}"), "sortable": False})
         col_defs.append({"field": f"i{n}", "hide": True})
         col_defs.append({"field": f"s{n}", "hide": True})
     col_defs.append({"field": "cnt", "headerName": ("예/재" if is_plan else "출/재"),
-                     "width": 48, "minWidth": 40, "cellStyle": base_style, "sortable": False})
+                     "width": 46, "minWidth": 40, "cellStyle": base_style, "sortable": False})
 else:
     col_defs = [
         {"field": "age", "headerName": "구분", "width": 62, "minWidth": 46,
@@ -559,13 +579,13 @@ else:
          "cellStyle": base_style, "sortable": False},
     ]
     for n in range(1, TN + 1):
-        col_defs.append({"field": f"t{n}", "headerName": "담임샘" if n == 1 else "부담임", "width": 56,
-                         "minWidth": 42, "cellStyle": cell_style(f"ts{n}", bold=True),
+        col_defs.append({"field": f"t{n}", "headerName": "담임샘" if n == 1 else "부담임", "width": 62,
+                         "minWidth": 56, "cellStyle": cell_style(f"ts{n}", bold=True),
                          "valueFormatter": name_fmt(f"ts{n}"), "sortable": False})
         col_defs.append({"field": f"ti{n}", "hide": True})
         col_defs.append({"field": f"ts{n}", "hide": True})
     for n in range(1, NC + 1):
-        col_defs.append({"field": f"c{n}", "headerName": str(n), "width": 54, "minWidth": 34,
+        col_defs.append({"field": f"c{n}", "headerName": str(n), "width": 60, "minWidth": 56,
                          "cellStyle": cell_style(f"s{n}"),
                          "valueFormatter": name_fmt(f"s{n}"), "sortable": False})
         col_defs.append({"field": f"i{n}", "hide": True})
@@ -609,10 +629,10 @@ grid_css = {
     ".ag-header": {"background-color": "#d6ecff !important", "border-bottom": "2px solid #9ccbf0 !important"},
     ".ag-header-cell": {"background-color": "#d6ecff !important"},
     ".ag-header-cell-label": {"justify-content": "center", "font-weight": "800", "color": "#1b3a5c"},
-    ".ag-root-wrapper": {"border-radius": "12px", "border": "1px solid #bcd7ee"},
-    ".ag-cell": {"border-color": "#e3edf6 !important"},
-    ".ag-row": {"border-color": "#e3edf6 !important"},
-    ".ag-body-viewport": {"overflow-y": "hidden !important"},
+    ".ag-root-wrapper": {"border-radius": "12px", "border": "1px solid #bcd7ee", "background-color": "#ffffff !important"},
+    ".ag-cell": {"border-color": "#e3edf6 !important", "padding-left": "2px !important", "padding-right": "2px !important"},
+    ".ag-row": {"border-color": "#e3edf6 !important", "background-color": "#ffffff !important"},
+    ".ag-body-viewport": {"overflow-y": "hidden !important", "background-color": "#ffffff !important"},
 }
 
 # 같은 열 구조에서는 Grid를 재사용하고, 열 수가 달라질 때만 새로 만든다.
@@ -848,48 +868,70 @@ if picked and str(picked).count("|") >= 2:
             attend_dialog(mid, label, sunday.isoformat(),
                           (s[0] if s else None), (s[1] if s else ""))
 
-# ---------------------------------------------------------------- 새신자 추가 (실제 단계, 관리자)
-if is_admin and not is_plan:
+# ---------------------------------------------------------------- 새신자 추가 (관리자·새싹 담당)
+if can_manage_sprout:
     st.divider()
     st.markdown("#### 새신자 추가")
-    st.caption("이름을 입력하면 새싹반에 추가(가나다순)되고, 선택한 주일 날짜 출석으로 기록됩니다.")
+    st.caption(
+        "이름을 입력하면 새싹반 명단에 추가(가나다순)됩니다. 여러 명은 쉼표로 구분해 입력할 수 있습니다."
+        if is_plan else
+        "이름을 입력하면 새싹반에 추가(가나다순)되고, 선택한 주일 날짜 출석으로 기록됩니다. 여러 명은 쉼표로 구분해 입력할 수 있습니다."
+    )
 
     with st.form(f"newcomer_{part}", clear_on_submit=True):
-        new_name = st.text_input("새신자 이름")
+        new_name = st.text_input("새신자 이름", placeholder="예: 김다온, 이노아")
         add_ok = st.form_submit_button("새신자 추가", type="primary", use_container_width=True)
     if add_ok:
-        nm = new_name.strip()
-        if not nm:
+        names = parse_names(new_name)
+        if not names:
             st.error("이름을 입력해 주세요.")
-        elif nm in set(members_of("새싹", NONE_CLASS)["name"]):
-            st.warning(f"새싹반에 이미 '{nm}'이(가) 있습니다.")
         else:
-            order = len(members_of("새싹", NONE_CLASS))
-            res = insert("roster_members", {
-                "part": part, "grade": "새싹", "class_no": None,
-                "name": nm, "sort_no": order,
-            })
-            try:
-                new_id = res.data[0]["id"]
-                upsert("roster_attendance",
-                       [{"member_id": new_id, "sunday_date": sunday.isoformat(),
-                         "present": True, "reason": None}], "member_id,sunday_date")
-            except Exception:
-                pass
-            try:
-                allsp = fetch_where("roster_members", part=part, grade="새싹")
-                reordered = [
-                    {
-                        "id": r["id"], "part": r["part"], "grade": r["grade"],
-                        "class_no": None, "name": r["name"], "sort_no": i,
-                    }
-                    for i, r in enumerate(
-                        sorted(allsp.to_dict("records"), key=lambda row: row["name"])
-                    )
-                ]
-                if reordered:
-                    upsert("roster_members", reordered, "id")
-            except Exception:
-                pass
-            st.session_state["flash"] = f"새신자 '{nm}'을(를) 새싹반에 추가했습니다. (출석 처리됨)"
-            st.rerun()
+            existing = set(members_of("새싹", NONE_CLASS)["name"])
+            dups = [n for n in names if n in existing]
+            added = [n for n in names if n not in existing]
+            if not added:
+                st.warning(f"새싹반에 이미 있습니다: {', '.join(dups)}")
+            else:
+                order = len(members_of("새싹", NONE_CLASS))
+                att_rows = []
+                for idx, nm in enumerate(added):
+                    res = insert("roster_members", {
+                        "part": part, "grade": "새싹", "class_no": None,
+                        "name": nm, "sort_no": order + idx,
+                    })
+                    if not is_plan:
+                        try:
+                            new_id = res.data[0]["id"]
+                            att_rows.append({
+                                "member_id": new_id, "sunday_date": sunday.isoformat(),
+                                "present": True, "reason": None,
+                            })
+                        except Exception:
+                            pass
+                if att_rows:
+                    try:
+                        upsert("roster_attendance", att_rows, "member_id,sunday_date")
+                    except Exception:
+                        pass
+                try:
+                    allsp = fetch_where("roster_members", part=part, grade="새싹")
+                    reordered = [
+                        {
+                            "id": r["id"], "part": r["part"], "grade": r["grade"],
+                            "class_no": None, "name": r["name"], "sort_no": i,
+                        }
+                        for i, r in enumerate(
+                            sorted(allsp.to_dict("records"), key=lambda row: row["name"])
+                        )
+                    ]
+                    if reordered:
+                        upsert("roster_members", reordered, "id")
+                except Exception:
+                    pass
+                msg = f"새신자 {', '.join(added)}을(를) 새싹반에 추가했습니다."
+                if not is_plan:
+                    msg += " (출석 처리됨)"
+                if dups:
+                    msg += f" (이미 있음: {', '.join(dups)})"
+                st.session_state["flash"] = msg
+                st.rerun()
