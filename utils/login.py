@@ -2,7 +2,7 @@ import streamlit as st
 
 from utils.db import get_client
 
-ROLE_LABELS = {"admin": "관리자", "teacher": "교사", "pending": "승인 대기"}
+ROLE_LABELS = {"admin": "관리자", "teacher": "교사", "pending": "승인 대기", "unassigned": "미배정"}
 
 LOGIN_HTML = """
 <div class="kakao-login">
@@ -121,7 +121,7 @@ def kakao_login():
         st.session_state.pop("login", None)
         return None
     cached = st.session_state.get("login")
-    if cached and cached["token"] == token and cached.get("role") != "pending":
+    if cached and cached["token"] == token and cached.get("role") not in ("pending", "unassigned"):
         return cached
     try:
         user = get_client().auth.get_user(token).user

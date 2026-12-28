@@ -99,6 +99,8 @@ with st.sidebar:
         st.info("먼저 이름과 연락처를 남겨 주세요. 관리자가 확인한 뒤 승인합니다.")
     elif role == "pending":
         st.info("관리자가 확인하고 있습니다. 승인되면 출석부와 요청 메뉴가 열립니다.")
+    elif role == "unassigned":
+        st.info("올해 맡은 반이 없습니다. 배정되면 출석부와 요청 메뉴가 열립니다.")
 
     st.divider()
     duty_card()
@@ -128,6 +130,6 @@ if role in ("teacher", "admin"):
     menu += [roster, visit_request, prayer_request]
 if role == "admin":
     menu += [talent, duties, teachers]
-elif role in ("pending", "teacher"):
+elif role in ("pending", "teacher", "unassigned"):
     menu.append(profile)
 st.navigation({"메뉴": [profile] if needs_profile else menu}).run()

@@ -44,5 +44,17 @@ def test_class_slots():
                             {"part": "1부", "grade": "담임해피", "class_no": 2}, {"part": "1부", "grade": "해피", "class_no": 2}])
     assigned = pd.DataFrame([{"part": "1부", "grade": "홀리", "class_no": 4}])
     slots = class_slots(members, pd.DataFrame(), assigned)
-    assert [slot_label(s) for s in slots] == ["1부 조이 1반", "1부 해피 2반", "1부 홀리 4반", "1부 새싹반",
+    assert [slot_label(s) for s in slots] == ["1부 해피 2반", "1부 홀리 4반", "1부 새싹반",
                                              "2부 홀리 1반", "2부 새싹반"]
+
+
+def test_person_with_two_roles():
+    import pandas as pd
+    from utils.profile import same_person_ids, teachers_once
+    members = pd.DataFrame([{"id": "a", "grade": "담임홀리", "name": "가"}, {"id": "b", "grade": "스탭", "name": "가"},
+                            {"id": "c", "grade": "담임해피", "name": "나"}, {"id": "d", "grade": "해피", "name": "가"},
+                            {"id": "e", "grade": "홀리", "name": "가"}])
+    assert sorted(teachers_once(members)["id"]) == ["b", "c"]
+    assert sorted(same_person_ids(members, "a")) == ["a", "b"]
+    assert same_person_ids(members, "c") == ["c"]
+    assert same_person_ids(members, "d") == ["d"]

@@ -5,7 +5,22 @@ SPROUT = "새싹"
 ROLE_LEAD = ("담임", "부담임")
 ROLE_OTHER = "기타(직접 입력)"
 PHONE = re.compile(r"01[016-9]\d{7,8}")
-GRADE_ORDER = ("조이", "해피", "홀리")
+GRADE_ORDER = ("해피", "홀리")
+HIDDEN = "숨김"
+
+
+def _is_teacher_row(members):
+    return members["grade"].str.startswith("담임") | (members["grade"] == "스탭")
+
+
+def teachers_once(members):
+    return members[_is_teacher_row(members)].sort_values("grade").drop_duplicates("name", keep="last")
+
+
+def same_person_ids(members, member_id):
+    teachers = members[_is_teacher_row(members)]
+    names = teachers.loc[teachers["id"] == member_id, "name"]
+    return teachers.loc[teachers["name"].isin(names), "id"].tolist() or [member_id]
 
 
 def class_slots(*frames):
