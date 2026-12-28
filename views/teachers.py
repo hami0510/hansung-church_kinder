@@ -1,6 +1,6 @@
 import streamlit as st
 
-from utils.db import delete_where, fetch, get_client, insert, upsert
+from utils.db import delete_where, fetch, get_client, upsert
 from utils.profile import class_slots, show_phone, slot_label
 
 st.title("교사 관리")
@@ -46,7 +46,7 @@ if waiting:
 
 uid = st.selectbox("선생님", candidates, key="ta_user",
                    format_func=lambda u: (f"{name[u]} ({nick[u]})" if u in profile_of else f"{nick[u]} (정보 미입력)")
-                   + ("" if u in role_of else " · 승인 대기"))
+                   + {"teacher": "", "unassigned": " · 미배정"}.get(role_of.get(u), " · 승인 대기"))
 if uid in profile_of:
     p = profile_of[uid]
     st.caption(f"{show_phone(p['phone'])} · 섬기는 반 {p['class_label']} · 역할 {p['role_title']}")
@@ -58,16 +58,22 @@ with st.form(f"ta_form_{uid}"):
                           default=[s for s, p in current.items() if p == "담임"])
     sub = st.multiselect("부담임 반", slots, format_func=slot_label,
                          default=[s for s, p in current.items() if p == "부담임"])
+    unassigned = st.checkbox("미배정 (출석부를 볼 수 없음)", value=role_of.get(uid) == "unassigned")
     saved = st.form_submit_button("승인" if pending else "저장", type="primary", width="stretch")
-st.caption("저장하면 선생님의 배정이 결정됩니다. 스탭, 총무 등 반이 없는 선생님은 비워 두고 승인해 주세요.")
+st.caption("저장하면 선생님의 배정이 결정됩니다. 스탭, 총무 등 반이 없는 선생님은 비워 두고 승인해 주세요. "
+           "올해 섬기지 않는 선생님은 미배정을 켜 주세요.")
 
 if saved:
     if set(lead) & set(sub):
         st.error("같은 반을 담임과 부담임에 함께 넣을 수 없습니다.")
         st.stop()
+    if unassigned and (lead or sub):
+        st.error("미배정을 끄거나 담당 반을 비워 주세요.")
+        st.stop()
     wanted = {s: "담임" for s in lead} | {s: "부담임" for s in sub}
-    if pending:
-        insert("staff", {"user_id": uid, "role": "teacher"})
+    role = "unassigned" if unassigned else "teacher"
+    if role_of.get(uid) != role:
+        upsert("staff", [{"user_id": uid, "role": role}], "user_id")
     for part, grade, no in current.keys() - wanted.keys():
         delete_where("class_assignments", user_id=uid, part=part, grade=grade, class_no=no)
     changed = [{"user_id": uid, "part": s[0], "grade": s[1], "class_no": s[2], "position": pos}

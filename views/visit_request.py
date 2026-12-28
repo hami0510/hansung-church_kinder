@@ -29,7 +29,7 @@ with tabs[0]:
         requester = st.text_input("요청하는 선생님 이름 *")
         pin = st.text_input("수정·삭제용 비밀번호 (숫자 4자리) *", type="password", max_chars=4,
                             help="나중에 내 요청을 고치거나 지울 때 필요합니다. 꼭 기억해 두세요.")
-        child_text = st.text_input("대상 (선택)", placeholder="반 정도만 적어도 됩니다 (예: 조이반)")
+        child_text = st.text_input("대상 (선택)", placeholder="반 정도만 적어도 됩니다 (예: 해피반)")
         reason = st.selectbox("사유", REASONS)
         use_date = st.checkbox("희망 날짜 지정")
         want = st.date_input("희망 날짜", value=datetime.now(KST).date())

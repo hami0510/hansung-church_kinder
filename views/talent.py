@@ -7,9 +7,9 @@ from utils.db import fetch, upsert
 st.title("달란트")
 
 KST = ZoneInfo("Asia/Seoul")
-GRADES = [("조이", "5세"), ("해피", "6세"), ("홀리", "7세")]
-DEFAULT_CLASSES = {"1부": {"조이": 4, "해피": 4, "홀리": 4},
-                   "2부": {"조이": 5, "해피": 3, "홀리": 5}}
+GRADES = [("해피", "6세"), ("홀리", "7세")]
+DEFAULT_CLASSES = {"1부": {"해피": 4, "홀리": 5},
+                   "2부": {"해피": 5, "홀리": 3}}
 PT_ATT, PT_REC, PT_FAM, PT_EVA = 10, 10, 10, 30
 is_admin = st.session_state.get("role") == "admin"
 
@@ -30,7 +30,7 @@ mem = fetch("roster_members", "sort_no")
 if mem.empty:
     st.info("출석부에 명단이 없습니다.")
     st.stop()
-mem = mem[(mem["part"] == part) & (mem["grade"].isin(["조이", "해피", "홀리", "새싹"]))].copy()
+mem = mem[(mem["part"] == part) & (mem["grade"].isin(["해피", "홀리", "새싹"]))].copy()
 mem["class_no"] = mem["class_no"].fillna(0).astype(int)
 ids = set(mem["id"])
 
@@ -188,7 +188,7 @@ with tabs[1]:
     if dfm.empty:
         st.info("표시할 데이터가 없습니다.")
     else:
-        gnames = ["조이", "해피", "홀리", "새싹"]
+        gnames = ["해피", "홀리", "새싹"]
         gtabs = st.tabs(gnames)
         for gt, gname in zip(gtabs, gnames):
             with gt:

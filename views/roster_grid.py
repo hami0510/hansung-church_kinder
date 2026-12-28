@@ -3,7 +3,8 @@ from zoneinfo import ZoneInfo
 import pandas as pd
 import streamlit as st
 from st_aggrid import AgGrid, JsCode, GridUpdateMode
-from utils.db import fetch, fetch_where, insert, update, delete, delete_where, upsert
+from utils.db import fetch, fetch_where, insert, update, delete_where, upsert
+from utils.profile import HIDDEN, same_person_ids, teachers_once
 
 st.title("주일 출석부")
 
@@ -18,7 +19,7 @@ if view_only:
     st.info("전체 출석부 읽기 전용입니다. (담당 반이 없는 선생님·스탭)", icon=":material/visibility:")
 
 PARTS = ["1부", "2부"]
-GRADES = [("조이", "5세", "#fff6c9"), ("해피", "6세", "#e3e8fb"), ("홀리", "7세", "#f6dff0")]
+GRADES = [("해피", "6세", "#e3e8fb"), ("홀리", "7세", "#f6dff0")]
 NONE_CLASS = 0
 WD = "월화수목금토일"
 REASONS = [
@@ -30,14 +31,14 @@ PLAN_STATES = ["예정", "불참", "미정"]
 STAGE_PLAN = ":material/edit_calendar: 예정 (주중)"
 STAGE_REAL = ":material/how_to_reg: 실제 (주일)"
 DEFAULT_CLASSES = {
-    "1부": {"조이": 4, "해피": 4, "홀리": 4},
-    "2부": {"조이": 5, "해피": 3, "홀리": 5},
+    "1부": {"해피": 4, "홀리": 5},
+    "2부": {"해피": 5, "홀리": 3},
 }
-STUDENT_GRADES = ["조이", "해피", "홀리", "새싹"]
+STUDENT_GRADES = ["해피", "홀리", "새싹"]
 MOBILE_COLS = 3
 TOT = "#d6e4f2"       # 합계 줄 배경
 SUB = "#eef3f8"       # 소계 줄 배경
-BARMAP = {"#fff6c9": "#f2c744", "#e3e8fb": "#6c8eef", "#f6dff0": "#d67bb8",
+BARMAP = {"#e3e8fb": "#6c8eef", "#f6dff0": "#d67bb8",
           "#e9f7ec": "#5cb87a", SUB: "#8795a8", TOT: "#4f6b88", "#fafbfc": "#a3b1c2"}
 KST = ZoneInfo("Asia/Seoul")
 
@@ -73,7 +74,7 @@ st.markdown("""
 """, unsafe_allow_html=True)
 
 
-def tg(grade):          # 담임 구분 이름 (예: 담임조이)
+def tg(grade):          # 담임 구분 이름 (예: 담임해피)
     return f"담임{grade}"
 
 
@@ -125,8 +126,9 @@ if plan.empty:
 else:
     plan["sunday_date"] = pd.to_datetime(plan["sunday_date"]).dt.date
 
-mem = mem[mem["part"] == part].copy()
+mem = mem[(mem["part"] == part) & (mem["grade"] != HIDDEN)].copy()
 mem["class_no"] = mem["class_no"].fillna(0).astype(int)
+part_members = mem
 cls = cls[cls["part"] == part].copy()
 cls["class_no"] = cls["class_no"].fillna(0).astype(int)
 if my_classes is not None:
@@ -189,14 +191,14 @@ if view == "명단 관리" and can_manage_sprout:
     if is_admin:
         st.caption("담임샘과 학생 이름을 쉼표 또는 줄바꿈으로 구분해 입력하세요. "
                    "저장하면 해당 반이 **입력한 내용으로 바뀌고 가나다순으로 정렬됩니다.** "
-                   "(빠진 이름은 삭제되고, 그 이름의 출결·예정 기록도 함께 지워집니다.)")
+                   "(빠진 이름은 화면에서 숨겨지고, 출결·예정 기록은 남습니다.)")
         max_no = {g_: max(DEFAULT_CLASSES.get(part, {}).get(g_, 0), 5) for g_, _, _ in GRADES}
         options = ([(g_, n_) for g_, _, _ in GRADES for n_ in range(1, max_no[g_] + 1)]
                    + [("새싹", NONE_CLASS), ("스탭", NONE_CLASS)])
     else:
         st.caption("새싹반 학생 이름을 쉼표 또는 줄바꿈으로 구분해 입력하세요. "
                    "저장하면 입력한 내용으로 바뀌고 가나다순으로 정렬됩니다. "
-                   "(빠진 이름은 삭제되고, 그 이름의 출결·예정 기록도 함께 지워집니다.)")
+                   "(빠진 이름은 화면에서 숨겨지고, 출결·예정 기록은 남습니다.)")
         options = [("새싹", NONE_CLASS)]
 
     def opt_label(o):
@@ -245,7 +247,7 @@ if view == "명단 관리" and can_manage_sprout:
             old = {r["name"]: r["id"] for _, r in cur_df.iterrows()}
             for nm, mid in old.items():
                 if nm not in new_names:
-                    delete("roster_members", mid)
+                    update("roster_members", mid, {"grade": HIDDEN, "class_no": None})
             for i, nm in enumerate(new_names):
                 if nm in old:
                     update("roster_members", old[nm], {"sort_no": i})
@@ -421,9 +423,9 @@ if not mobile:
         fill_names(r, stf, off)
         rows.append(r)
 
-    tch_all = mem[mem["grade"].str.startswith("담임")]
-    tch_en = len(tch_all) + len(stf)
-    tch_pr = count_pr(tch_all) + stf_pr
+    tch_all = teachers_once(mem)
+    tch_en = len(tch_all)
+    tch_pr = count_pr(tch_all)
     rows.append(make_row(age="교사합계", en=tch_en, pr=tch_pr, bg=TOT, nbg=TOT))
     rows.append(make_row(age="전체합계", pr=stu_pr + tch_pr, bg=TOT, nbg=TOT))
 
@@ -476,9 +478,9 @@ else:
         fill_names(r, stf, off)
         rows.append(r)
 
-    tch_all = mem[mem["grade"].str.startswith("담임")]
-    tch_en = len(tch_all) + len(stf)
-    tch_pr = count_pr(tch_all) + stf_pr
+    tch_all = teachers_once(mem)
+    tch_en = len(tch_all)
+    tch_pr = count_pr(tch_all)
     rows.append(make_row(lab="교사합계", lbg=TOT, bg=TOT, nbg=TOT, cnt=f"{tch_pr}/{tch_en}"))
     rows.append(make_row(lab="전체합계", lbg=TOT, bg=TOT, nbg=TOT, cnt=str(stu_pr + tch_pr)))
 
@@ -486,7 +488,9 @@ df = pd.DataFrame(rows)
 df["pick"] = ""
 
 # ---------------------------------------------------------------- 요약 카드
-all_ids = list(mem["id"])
+teacher_rows = mem[mem["grade"].str.startswith("담임") | (mem["grade"] == "스탭")]
+repeated = set(teacher_rows["id"]) - set(tch_all["id"])
+all_ids = [i for i in mem["id"] if i not in repeated]
 n_plan = sum(1 for i in all_ids if pstat.get(i, ("", ""))[0] == "예정")
 n_no = sum(1 for i in all_ids if pstat.get(i, ("", ""))[0] == "불참")
 n_un = sum(1 for i in all_ids if pstat.get(i, ("", ""))[0] == "미정")
@@ -670,7 +674,7 @@ else:
         + ("<span style='background:#e7f1fb;color:#1b3a5c'>출/재 = 출석/재적</span>" if mobile else "")
         + "</div>", unsafe_allow_html=True)
 
-name_of = {r["id"]: str(r["name"]) for _, r in mem.iterrows()}
+name_of = {r["id"]: str(r["name"]) for _, r in mem.iterrows() if r["id"] not in repeated}
 
 
 # ---------------------------------------------------------------- 불참·결석 목록 (반별로 묶어 접어 두기)
@@ -699,7 +703,7 @@ def grouped_lines(pairs):
 
 
 def show_grouped(title, pairs):
-    pairs = [(m, r) for m, r in pairs if m in part_ids]
+    pairs = [(m, r) for m, r in pairs if m in name_of]
     if not pairs:
         return
     by_cls, by_reason = grouped_lines(pairs)
@@ -796,13 +800,15 @@ def attend_dialog(member_id: str, name: str, d_iso: str, cur_present, cur_reason
         if not (is_admin or member_id in part_ids):
             st.stop()
         upsert("roster_attendance",
-               [{"member_id": member_id, "sunday_date": d_iso, "present": choice == "출석",
-                 "reason": reason if choice == "결석" else None}], "member_id,sunday_date")
+               [{"member_id": i, "sunday_date": d_iso, "present": choice == "출석",
+                 "reason": reason if choice == "결석" else None}
+                for i in same_person_ids(part_members, member_id)], "member_id,sunday_date")
         st.rerun()
     if b2.button("기록 지우기", use_container_width=True, key=f"rgd_d_{member_id}"):
         if not (is_admin or member_id in part_ids):
             st.stop()
-        delete_where("roster_attendance", member_id=member_id, sunday_date=d_iso)
+        for i in same_person_ids(part_members, member_id):
+            delete_where("roster_attendance", member_id=i, sunday_date=d_iso)
         st.rerun()
 
 
@@ -828,16 +834,18 @@ def plan_dialog(member_id: str, name: str, d_iso: str, cur_status, cur_reason: s
             st.error("마감되어 저장할 수 없습니다. 관리자에게 요청해 주세요.")
             st.stop()
         upsert("roster_plan",
-               [{"member_id": member_id, "sunday_date": d_iso, "status": choice,
+               [{"member_id": i, "sunday_date": d_iso, "status": choice,
                  "reason": reason if choice == "불참" else None,
                  "updated_by": editor.strip() or None,
-                 "updated_at": datetime.now(KST).isoformat()}], "member_id,sunday_date")
+                 "updated_at": datetime.now(KST).isoformat()}
+                for i in same_person_ids(part_members, member_id)], "member_id,sunday_date")
         st.rerun()
     if b2.button("기록 지우기", use_container_width=True, key=f"pld_d_{member_id}"):
         if not plan_open:
             st.error("마감되어 수정할 수 없습니다. 관리자에게 요청해 주세요.")
             st.stop()
-        delete_where("roster_plan", member_id=member_id, sunday_date=d_iso)
+        for i in same_person_ids(part_members, member_id):
+            delete_where("roster_plan", member_id=i, sunday_date=d_iso)
         st.rerun()
 
 
