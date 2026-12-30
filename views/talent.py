@@ -1,224 +1,161 @@
-from datetime import datetime, timedelta
+from calendar import monthrange
+from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
+
 import pandas as pd
 import streamlit as st
-from utils.db import fetch, upsert
 
-st.title("달란트")
+from utils.db import fetch, fetch_period, upsert
+from utils.profile import class_slots, slot_label
+from utils.talent import SCORE_COLUMNS, changed_rows, in_period, scores, to_excel
 
 KST = ZoneInfo("Asia/Seoul")
-GRADES = [("해피", "6세"), ("홀리", "7세")]
-DEFAULT_CLASSES = {"1부": {"해피": 4, "홀리": 5},
-                   "2부": {"해피": 5, "홀리": 3}}
-PT_ATT, PT_REC, PT_FAM, PT_EVA = 10, 10, 10, 30
-is_admin = st.session_state.get("role") == "admin"
+GRADES = ["해피", "홀리", "새싹"]
 
+st.title("달란트")
+login = st.session_state.get("login") or {}
+is_admin = st.session_state.get("role") == "admin"
+my_classes = ({(c["part"], c["grade"], int(c["class_no"] or 0)) for c in login.get("classes", [])}
+              if st.session_state.get("role") == "teacher" else set())
+if not is_admin and not my_classes:
+    st.info("담당 반이 있는 선생님과 관리자만 볼 수 있습니다.")
+    st.stop()
 if "flash" in st.session_state:
     st.success(st.session_state.pop("flash"))
 
-if not is_admin:
-    st.caption(":material/lock: 달란트 입력·수정은 관리자만 할 수 있습니다. 지금은 보기만 할 수 있습니다.")
-
 today = datetime.now(KST).date()
-upcoming = today + timedelta(days=(6 - today.weekday()) % 7)
-
+last_sunday = today - timedelta(days=(today.weekday() + 1) % 7)
 c1, c2 = st.columns(2)
-part = c1.radio("부", ["1부", "2부"], horizontal=True, key="tl_part")
-sunday = c2.date_input("주일 날짜", value=upcoming, key="tl_date")
+part = c1.radio("부", [p for p in ("1부", "2부") if is_admin or any(c[0] == p for c in my_classes)],
+                horizontal=True, key="tl_part")
+sunday = c2.date_input("주일 날짜", value=last_sunday, max_value=last_sunday, key="tl_date")
+if sunday.weekday() != 6:
+    st.warning("주일 날짜를 골라 주세요.")
+    st.stop()
 
-mem = fetch("roster_members", "sort_no")
-if mem.empty:
+members = fetch("roster_members", "sort_no")
+if members.empty:
     st.info("출석부에 명단이 없습니다.")
     st.stop()
-mem = mem[(mem["part"] == part) & (mem["grade"].isin(["해피", "홀리", "새싹"]))].copy()
-mem["class_no"] = mem["class_no"].fillna(0).astype(int)
-ids = set(mem["id"])
+members = members[(members["part"] == part) & members["grade"].isin(GRADES)].copy()
+members["class_no"] = members["class_no"].fillna(0).astype(int)
+members["slot"] = list(zip(members["part"], members["grade"], members["class_no"]))
+if not is_admin:
+    members = members[members["slot"].isin(my_classes)]
+if members.empty:
+    st.info("이 부에 아이가 없습니다.")
+    st.stop()
+slots = [s for s in class_slots(members) if s in set(members["slot"])]
 
 try:
-    log = fetch("talent_log")
+    period = date(sunday.year, 1, 1).isoformat(), date(sunday.year, 12, 31).isoformat()
+    attendance = fetch_period("roster_attendance", *period, members["id"])
+    log = fetch_period("talent_log", *period, members["id"])
     base = fetch("talent_base")
 except Exception:
-    st.error("달란트 테이블이 아직 없습니다. Supabase SQL을 먼저 실행해 주세요.")
+    st.error("달란트 기록을 불러오지 못했습니다. 잠시 뒤 새로고침해 주세요.")
     st.stop()
+carried = dict(zip(base["member_id"], base["base_points"].fillna(0).astype(int))) if not base.empty else {}
 
-att = fetch("roster_attendance")
-if att.empty:
-    att = pd.DataFrame(columns=["member_id", "sunday_date", "present"])
-else:
-    att["sunday_date"] = pd.to_datetime(att["sunday_date"]).dt.date
-    att = att[att["member_id"].isin(ids) & (att["present"] == True)]
+week_tab, month_tab, *base_tab = st.tabs(["반별 입력", "월 집계"] + (["이월 점수"] if is_admin else []))
 
-if log.empty:
-    log = pd.DataFrame(columns=["member_id", "sunday_date", "recite", "family", "evangel"])
-else:
-    log["sunday_date"] = pd.to_datetime(log["sunday_date"]).dt.date
-    log = log[log["member_id"].isin(ids)]
+with week_tab:
+    slot = st.selectbox("반", slots, format_func=slot_label, key="tl_slot")
+    kids = members[members["slot"] == slot]
+    ids = kids["id"].tolist()
+    week_log = in_period(log, sunday, sunday)
+    week = scores(ids, in_period(attendance, sunday, sunday), week_log)
+    year = scores(ids, attendance, log)["합계"]
+    saved = {r["member_id"]: r for r in week_log.to_dict("records")}
 
-base_map = ({r["member_id"]: int(r["base_points"] or 0) for _, r in base.iterrows()}
-            if not base.empty else {})
+    def count(member_id, column):
+        value = saved.get(member_id, {}).get(column)
+        return 0 if pd.isna(value) else int(value)
 
-year = sunday.year
-att_year = att[pd.to_datetime(att["sunday_date"]).dt.year == year] if not att.empty else att
-log_year = log[pd.to_datetime(log["sunday_date"]).dt.year == year] if not log.empty else log
+    def reason(member_id):
+        value = saved.get(member_id, {}).get("etc_reason")
+        return value if isinstance(value, str) else ""
 
-
-def week_points(mid):
-    a = PT_ATT if (not att.empty and ((att["member_id"] == mid) & (att["sunday_date"] == sunday)).any()) else 0
-    row = log[(log["member_id"] == mid) & (log["sunday_date"] == sunday)]
-    r = f = e = 0
-    if not row.empty:
-        r = PT_REC if bool(row.iloc[0]["recite"]) else 0
-        f = PT_FAM if bool(row.iloc[0]["family"]) else 0
-        e = PT_EVA * int(row.iloc[0]["evangel"] or 0)
-    return a, r, f, e
-
-
-def total_points(mid):
-    t = base_map.get(mid, 0)
-    if not att_year.empty:
-        t += PT_ATT * int((att_year["member_id"] == mid).sum())
-    if not log_year.empty:
-        sub = log_year[log_year["member_id"] == mid]
-        t += PT_REC * int(sub["recite"].fillna(False).astype(bool).sum())
-        t += PT_FAM * int(sub["family"].fillna(False).astype(bool).sum())
-        t += PT_EVA * int(sub["evangel"].fillna(0).astype(int).sum())
-    return t
-
-
-classes = [(g, n) for g, _ in GRADES for n in range(1, DEFAULT_CLASSES[part][g] + 1)] + [("새싹", 0)]
-exist = {(r.grade, int(r.class_no)) for r in mem.itertuples()}
-classes = [c for c in classes if c in exist] or sorted(exist)
-
-
-def cl_label(o):
-    return "새싹반" if o[0] == "새싹" else f"{o[0]}{o[1]}반"
-
-
-def save_edits(editor_key, base_rows, sunday_iso):
-    """표에서 칸을 고치는 즉시 저장하는 콜백"""
-    if st.session_state.get("role") != "admin":
-        return
-    edited = (st.session_state.get(editor_key) or {}).get("edited_rows", {})
-    who = (st.session_state.get("tl_editor") or "").strip() or None
-    out = []
-    for idx, ch in edited.items():
-        r = base_rows[int(idx)]
-        out.append({
-            "member_id": r["id"], "sunday_date": sunday_iso,
-            "recite": bool(ch.get("암송", r["recite"])),
-            "family": bool(ch.get("가정예배", r["family"])),
-            "evangel": max(0, int(ch.get("전도(횟수)", r["evangel"]) or 0)),
-            "updated_by": who,
-            "updated_at": datetime.now(KST).isoformat(),
-        })
-    if out:
-        upsert("talent_log", out, "member_id,sunday_date")
-    # 키를 바꿔 표를 새 데이터로 다시 시작 (합계 즉시 갱신)
-    st.session_state["tl_ver"] = st.session_state.get("tl_ver", 0) + 1
-
-
-tab_names = [":material/table_chart: 반별 표", ":material/calendar_view_month: 월 집계"] + (["이월 점수"] if is_admin else [])
-tabs = st.tabs(tab_names)
-
-# ---------------------------------------------------------------- 반별 표 (칸 클릭 → 즉시 저장)
-with tabs[0]:
-    sel = st.selectbox("반", classes, format_func=cl_label, key="tl_cls_v")
-    if is_admin:
-        st.text_input("입력하는 선생님 이름 (선택)", key="tl_editor")
-        st.caption("암송·가정예배를 체크하거나 전도 횟수를 고치면 **바로 저장**되고 합계가 바뀝니다. "
-                   "출석은 출석부에서 자동 반영됩니다.")
-    kids = mem[(mem["grade"] == sel[0]) & (mem["class_no"] == sel[1])].sort_values("sort_no")
-    base_rows, rows = [], []
-    for _, k in kids.iterrows():
-        a, r, f, e = week_points(k["id"])
-        row = log[(log["member_id"] == k["id"]) & (log["sunday_date"] == sunday)]
-        rec0 = bool(row.iloc[0]["recite"]) if not row.empty else False
-        fam0 = bool(row.iloc[0]["family"]) if not row.empty else False
-        eva0 = int(row.iloc[0]["evangel"] or 0) if not row.empty else 0
-        base_rows.append({"id": k["id"], "recite": rec0, "family": fam0, "evangel": eva0})
-        rows.append({"이름": k["name"], "출석(10)": "o" if a else "x",
-                     "암송": rec0, "가정예배": fam0, "전도(횟수)": eva0,
-                     "금주합계": a + r + f + e, "총 합계": total_points(k["id"])})
-    st.caption(f"{sunday.month}월 {sunday.day}일 · {part} {cl_label(sel)}")
-    if not rows:
-        st.info("이 반에 아이가 없습니다.")
-    else:
-        ver = st.session_state.get("tl_ver", 0)
-        ekey = f"tl_editor_{part}_{sunday}_{sel[0]}_{sel[1]}_{ver}"
+    table = pd.DataFrame([{
+        "이름": name, "출석": "O" if week.at[i, "출석"] else "-",
+        "암송": bool(count(i, "recite")), "가정예배": bool(count(i, "family")),
+        "전도(방문)": count(i, "visit"), "전도(등록)": count(i, "evangel"),
+        "기타": count(i, "etc_points"), "기타 이유": reason(i),
+        "이번 주": week.at[i, "합계"], "총 합계": year[i] + carried.get(i, 0),
+    } for i, name in zip(ids, kids["name"])])
+    st.caption("출석은 주일 출석부에서 자동으로 들어옵니다. 전도는 명수, 기타는 점수를 적고 저장을 눌러 주세요.")
+    editor = f"tl_{sunday}_{'_'.join(map(str, slot))}_{st.session_state.get('tl_version', 0)}"
+    with st.form("tl_form"):
         st.data_editor(
-            pd.DataFrame(rows), hide_index=True, use_container_width=True, key=ekey,
-            disabled=(["이름", "출석(10)", "암송", "가정예배", "전도(횟수)", "금주합계", "총 합계"]
-                      if not is_admin else ["이름", "출석(10)", "금주합계", "총 합계"]),
+            table, hide_index=True, width="stretch", key=editor,
+            disabled=["이름", "출석", "이번 주", "총 합계"],
             column_config={
-                "암송": st.column_config.CheckboxColumn("암송(10)"),
-                "가정예배": st.column_config.CheckboxColumn("가정예배(10)"),
-                "전도(횟수)": st.column_config.NumberColumn("전도(30)", min_value=0, max_value=20, step=1),
-            },
-            on_change=save_edits, args=(ekey, base_rows, sunday.isoformat()),
-        )
+                "이름": st.column_config.TextColumn(pinned=True),
+                "출석": st.column_config.TextColumn("출석 10"),
+                "암송": st.column_config.CheckboxColumn("암송 10"),
+                "가정예배": st.column_config.CheckboxColumn("가정예배 10"),
+                "전도(방문)": st.column_config.NumberColumn("방문 10", min_value=0, max_value=50, step=1),
+                "전도(등록)": st.column_config.NumberColumn("등록 30", min_value=0, max_value=50, step=1),
+                "기타": st.column_config.NumberColumn("기타 점수", min_value=0, max_value=1000, step=1),
+                "기타 이유": st.column_config.TextColumn(max_chars=100),
+            })
+        submitted = st.form_submit_button("저장", type="primary", width="stretch")
+    if submitted:
+        edited = (st.session_state.get(editor) or {}).get("edited_rows", {})
+        stamp = {"updated_by": login.get("name"), "updated_at": datetime.now(KST).isoformat()}
+        rows = changed_rows(edited, ids, sunday.isoformat(), stamp)
+        try:
+            for row in rows:
+                upsert("talent_log", row, "member_id,sunday_date")
+        except Exception:
+            st.error("저장하지 못한 칸이 있습니다. 새로고침해서 확인한 뒤 다시 입력해 주세요.")
+            st.stop()
+        st.session_state["tl_version"] = st.session_state.get("tl_version", 0) + 1
+        st.session_state["flash"] = f"{len(rows)}명의 달란트를 저장했습니다." if rows else "바뀐 내용이 없습니다."
+        st.rerun()
 
-# ---------------------------------------------------------------- 월 집계 (학년별 분리)
-with tabs[1]:
-    mo = st.selectbox("월", list(range(1, 13)), index=sunday.month - 1,
-                      format_func=lambda m: f"{m}월")
-    out = []
-    for _, k in mem.sort_values(["grade", "class_no", "sort_no"]).iterrows():
-        mid = k["id"]
-        if not att.empty:
-            a_sub = att[(att["member_id"] == mid)
-                        & (pd.to_datetime(att["sunday_date"]).dt.month == mo)
-                        & (pd.to_datetime(att["sunday_date"]).dt.year == year)]
-            a = PT_ATT * len(a_sub)
-        else:
-            a = 0
-        if not log.empty:
-            sub = log[(log["member_id"] == mid)
-                      & (pd.to_datetime(log["sunday_date"]).dt.month == mo)
-                      & (pd.to_datetime(log["sunday_date"]).dt.year == year)]
-        else:
-            sub = log
-        r = PT_REC * int(sub["recite"].fillna(False).astype(bool).sum()) if len(sub) else 0
-        f = PT_FAM * int(sub["family"].fillna(False).astype(bool).sum()) if len(sub) else 0
-        e = PT_EVA * int(sub["evangel"].fillna(0).astype(int).sum()) if len(sub) else 0
-        out.append({"학년": k["grade"], "반": cl_label((k["grade"], k["class_no"])),
-                    "이름": k["name"], "출석": a, "암송": r, "가정예배": f, "전도": e,
-                    f"{mo}월 합계": a + r + f + e})
-    dfm = pd.DataFrame(out)
-    tot_col = f"{mo}월 합계"
-    if dfm.empty:
-        st.info("표시할 데이터가 없습니다.")
-    else:
-        gnames = ["해피", "홀리", "새싹"]
-        gtabs = st.tabs(gnames)
-        for gt, gname in zip(gtabs, gnames):
-            with gt:
-                sub_g = dfm[dfm["학년"] == gname].drop(columns=["학년"])
-                if sub_g.empty:
-                    st.caption("해당 학년 데이터가 없습니다.")
-                    continue
-                st.metric(f"{gname} {mo}월 합계", int(sub_g[tot_col].sum()))
-                st.dataframe(sub_g, hide_index=True, use_container_width=True)
-                if gname != "새싹":
-                    st.markdown("**반별 합계**")
-                    st.dataframe(sub_g.groupby("반")[tot_col].sum().reset_index(),
-                                 hide_index=True, use_container_width=True)
+with month_tab:
+    month = st.selectbox("월", range(1, 13), index=sunday.month - 1, format_func=lambda m: f"{m}월",
+                         key="tl_month")
+    span = date(sunday.year, month, 1), date(sunday.year, month, monthrange(sunday.year, month)[1])
+    month_log = in_period(log, *span)
+    result = members[["id", "grade", "name", "slot"]].join(
+        scores(members["id"], in_period(attendance, *span), month_log), on="id")
+    result["반"] = result["slot"].map(slot_label)
+    result["순서"] = result["slot"].map(slots.index)
+    result = result.sort_values("순서", kind="stable").rename(columns={"name": "이름"})
+    notes = {}
+    for r in month_log.to_dict("records"):
+        if isinstance(r.get("etc_reason"), str):
+            notes.setdefault(r["member_id"], []).append(r["etc_reason"])
+    result["기타 이유"] = result["id"].map(lambda i: ", ".join(notes.get(i, [])))
+    columns = ["반", "이름", *SCORE_COLUMNS, "합계", "기타 이유"]
+    st.download_button("엑셀 파일 받기", to_excel(result[columns], f"{month}월 {part}"),
+                       f"달란트_{sunday.year}-{month:02d}_{part}.xlsx",
+                       "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                       icon=":material/download:", width="stretch")
+    grades = [g for g in GRADES if g in set(result["grade"])]
+    for tab, grade in zip(st.tabs(grades), grades):
+        with tab:
+            shown = result[result["grade"] == grade]
+            st.metric(f"{grade} {month}월 합계", int(shown["합계"].sum()))
+            st.dataframe(shown[columns], hide_index=True, width="stretch")
+            if grade != "새싹":
+                st.markdown("**반별 합계**")
+                st.dataframe(shown.groupby("반")[[*SCORE_COLUMNS, "합계"]].sum().reset_index(),
+                             hide_index=True, width="stretch")
 
-# ---------------------------------------------------------------- 이월 점수 (관리자만)
 if is_admin:
-    with tabs[2]:
-        st.caption("앱 사용 전의 누적 점수를 아이별로 입력합니다. 나중에 입력해도 됩니다.")
-        sel_b = st.selectbox("반", classes, format_func=cl_label, key="tl_cls_b")
-        kb = mem[(mem["grade"] == sel_b[0]) & (mem["class_no"] == sel_b[1])].sort_values("sort_no")
-        with st.form(f"tl_base_{part}_{sel_b}"):
-            vals = []
-            for _, k in kb.iterrows():
-                v = st.number_input(k["name"], min_value=0, step=10,
-                                    value=base_map.get(k["id"], 0), key=f"b_{k['id']}")
-                vals.append((k["id"], int(v)))
-            sb = st.form_submit_button("이월 점수 저장", type="primary", use_container_width=True)
-        if sb and is_admin:
-            upsert("talent_base",
-                   [{"member_id": m, "base_points": v,
-                     "updated_at": datetime.now(KST).isoformat()} for m, v in vals], "member_id")
+    with base_tab[0]:
+        st.caption("앱을 쓰기 전에 모은 점수를 아이별로 입력합니다. 총 합계에만 더해집니다.")
+        base_slot = st.selectbox("반", slots, format_func=slot_label, key="tl_base_slot")
+        with st.form(f"tl_base_{'_'.join(map(str, base_slot))}"):
+            values = [{"member_id": k.id, "base_points": int(st.number_input(
+                k.name, min_value=0, step=10, value=carried.get(k.id, 0), key=f"b_{k.id}")),
+                "updated_at": datetime.now(KST).isoformat()}
+                for k in members[members["slot"] == base_slot][["id", "name"]].itertuples(index=False)]
+            base_saved = st.form_submit_button("이월 점수 저장", type="primary", width="stretch")
+        if base_saved:
+            upsert("talent_base", values, "member_id")
             st.session_state["flash"] = "이월 점수를 저장했습니다."
             st.rerun()

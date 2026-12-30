@@ -64,6 +64,26 @@ def fetch_where(table: str, **eq: object) -> pd.DataFrame:
     return _fetch_where_cached(table, filters, _cache_version(table)).copy()
 
 
+@st.cache_data(ttl=30, show_spinner=False)
+def _fetch_period_cached(table: str, start: str, end: str, member_ids: tuple[str, ...],
+                         cache_version: int) -> pd.DataFrame:
+    rows = []
+    while True:
+        page = (get_client().table(table).select("*", count="exact")
+                .in_("member_id", member_ids).gte("sunday_date", start).lte("sunday_date", end)
+                .order("sunday_date").order("member_id").range(len(rows), len(rows) + 999).execute())
+        rows += page.data
+        if not page.data or len(rows) >= page.count:
+            return pd.DataFrame(rows)
+
+
+def fetch_period(table: str, start: str, end: str, member_ids) -> pd.DataFrame:
+    ids = tuple(sorted(member_ids))
+    if not ids:
+        return pd.DataFrame()
+    return _fetch_period_cached(table, start, end, ids, _cache_version(table)).copy()
+
+
 # ---------- 쓰기 (저장 직후 변경된 테이블 캐시만 갱신) ----------
 def insert(table: str, row):
     res = get_client().table(table).insert(row).execute()
