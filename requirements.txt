@@ -4,3 +4,4 @@ pandas
 streamlit-calendar
 holidays
 streamlit-aggrid>=1.0.5
+openpyxl

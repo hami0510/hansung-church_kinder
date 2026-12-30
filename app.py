@@ -128,8 +128,10 @@ with st.sidebar:
 menu = [home, notices, events]
 if role in ("teacher", "admin"):
     menu += [roster, visit_request, prayer_request]
+if role == "admin" or (role == "teacher" and login["classes"]):
+    menu.append(talent)
 if role == "admin":
-    menu += [talent, duties, teachers]
+    menu += [duties, teachers]
 elif role in ("pending", "teacher", "unassigned"):
     menu.append(profile)
 st.navigation({"메뉴": [profile] if needs_profile else menu}).run()
