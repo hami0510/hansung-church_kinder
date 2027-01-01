@@ -4,7 +4,7 @@ import pandas as pd
 import streamlit as st
 from st_aggrid import AgGrid, JsCode, GridUpdateMode
 from utils.db import fetch, fetch_where, insert, update, delete_where, upsert
-from utils.profile import HIDDEN, same_person_ids, teachers_once
+from utils.profile import HIDDEN, same_person_ids, teacher_order, teachers_once
 
 st.title("주일 출석부")
 
@@ -189,8 +189,8 @@ view = view or VIEWS[0]
 # ================================================================ 명단 관리 (관리자)
 if view == "명단 관리" and can_manage_sprout:
     if is_admin:
-        st.caption("담임샘과 학생 이름을 쉼표 또는 줄바꿈으로 구분해 입력하세요. "
-                   "저장하면 해당 반이 **입력한 내용으로 바뀌고 가나다순으로 정렬됩니다.** "
+        st.caption("담임은 한 명만, 부담임이 여러 명이면 쉼표로, 학생은 쉼표 또는 줄바꿈으로 구분해 입력하세요. "
+                   "저장하면 해당 반이 **입력한 내용으로 바뀌고 학생은 가나다순으로 정렬됩니다.** "
                    "(빠진 이름은 화면에서 숨겨지고, 출결·예정 기록은 남습니다.)")
         max_no = {g_: max(DEFAULT_CLASSES.get(part, {}).get(g_, 0), 5) for g_, _, _ in GRADES}
         options = ([(g_, n_) for g_, _, _ in GRADES for n_ in range(1, max_no[g_] + 1)]
@@ -221,14 +221,15 @@ if view == "명단 관리" and can_manage_sprout:
 
     cur_stu = members_of(g2, no2)
     cur_tch = members_of(tg(g2), no2) if has_teacher else mem.iloc[0:0]
-    tch_default = "\n".join(cur_tch["name"].tolist()) if not cur_tch.empty else (
-        teacher_text(g2, no2) if has_teacher else "")
+    tch_default = cur_tch["name"].tolist() or (parse_names(teacher_text(g2, no2)) if has_teacher else [])
 
     fk = f"{part}_{g2}_{no2}"
     with st.form(f"ed_form_{fk}"):
-        tch_txt = ""
+        lead_txt = sub_txt = ""
         if has_teacher:
-            tch_txt = st.text_area("담임샘 (출결 대상)", value=tch_default, height=80, key=f"et_{fk}")
+            t1, t2 = st.columns(2)
+            lead_txt = t1.text_input("담임", value="".join(tch_default[:1]), key=f"el_{fk}")
+            sub_txt = t2.text_input("부담임", value=", ".join(tch_default[1:]), key=f"eb_{fk}")
         stu_txt = st.text_area("스탭 이름" if g2 == "스탭" else "학생 이름",
                                value="\n".join(cur_stu["name"].tolist()), height=180, key=f"es_{fk}")
         if is_admin:
@@ -241,9 +242,12 @@ if view == "명단 관리" and can_manage_sprout:
 
     if saved or saved_next:
         cls_no = None if no2 == NONE_CLASS else no2
+        t_names, problem = teacher_order(parse_names(lead_txt), parse_names(sub_txt))
+        if problem:
+            st.error(problem)
+            st.stop()
 
         def sync(grade_name, cur_df, new_names):
-            new_names = sorted(new_names)          # 가나다순 정렬
             old = {r["name"]: r["id"] for _, r in cur_df.iterrows()}
             for nm, mid in old.items():
                 if nm not in new_names:
@@ -255,14 +259,13 @@ if view == "명단 관리" and can_manage_sprout:
                     insert("roster_members", {"part": part, "grade": grade_name,
                                               "class_no": cls_no, "name": nm, "sort_no": i})
 
-        sync(g2, cur_stu, parse_names(stu_txt))
+        sync(g2, cur_stu, sorted(parse_names(stu_txt)))
         if has_teacher:
-            t_names = sorted(parse_names(tch_txt))
             sync(tg(g2), cur_tch, t_names)
             upsert("roster_classes", [{"part": part, "grade": g2, "class_no": no2,
                                        "teachers": "\n".join(t_names) or None}],
                    "part,grade,class_no")
-        st.session_state["flash"] = f"{part} {opt_label((g2, no2))} 저장 완료 (가나다순)"
+        st.session_state["flash"] = f"{part} {opt_label((g2, no2))} 저장 완료"
         if saved_next:
             i = options.index((g2, no2))
             st.session_state[pend_key] = options[(i + 1) % len(options)]

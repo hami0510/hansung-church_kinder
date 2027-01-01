@@ -58,3 +58,11 @@ def test_person_with_two_roles():
     assert sorted(same_person_ids(members, "a")) == ["a", "b"]
     assert same_person_ids(members, "c") == ["c"]
     assert same_person_ids(members, "d") == ["d"]
+
+
+def test_teacher_order_keeps_lead_first():
+    from utils.profile import teacher_order
+    assert teacher_order(["나"], ["다", "가"]) == (["나", "다", "가"], None)
+    assert teacher_order([], []) == ([], None)
+    for leads, subs in ((["가", "나"], []), ([], ["가"]), (["가"], ["가"])):
+        assert teacher_order(leads, subs)[0] is None

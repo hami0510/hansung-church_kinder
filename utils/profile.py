@@ -23,6 +23,16 @@ def same_person_ids(members, member_id):
     return teachers.loc[teachers["name"].isin(names), "id"].tolist() or [member_id]
 
 
+def teacher_order(leads, subs):
+    if len(leads) > 1:
+        return None, "담임은 한 명만 적어 주세요. 나머지는 부담임 칸에 적어 주세요."
+    if subs and not leads:
+        return None, "담임을 먼저 적어 주세요."
+    if set(leads) & set(subs):
+        return None, "담임과 부담임에 같은 이름이 있습니다."
+    return leads + subs, None
+
+
 def class_slots(*frames):
     rows = [r for df in frames if not df.empty for r in df.to_dict("records")]
     slots = {(r["part"], r["grade"], int(r["class_no"])) for r in rows
